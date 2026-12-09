@@ -73,10 +73,17 @@ Running locally: `npx serve .`, or just open `index.html` directly.
 - Staff (cashier PINs, active/inactive), role access matrix, owner password
 - Activity log for every important action
 - Business name, JSON backup, theme (packages are switched on the login screen)
+- **Brand per package** (Pengaturan → Brand): primary color (swatches or hex), logo upload, and receipt info (address, phone/WA, socials, WiFi password, closing message), with a live light/dark preview and a receipt preview. Store and Service each keep their own brand.
+  - One brand color drives the accent: text on buttons is set to black or white automatically for contrast, and dark mode uses the same color, lightened when needed. Status colors (ok/warn/danger) never change.
+  - Logos are resized in the browser (≤256px, WebP) to stay well inside the localStorage limit. They show in the app and on printed reports, not on 58mm receipts.
+- **Ingredients & recipes** (Store package, Owner → Bahan Baku): raw ingredients with unit, stock, low-stock threshold and cost per unit; a product can have a recipe (ingredient × quantity per portion).
+  - A recipe product's stock is computed from its ingredients; selling it deducts the ingredients, and an approved void returns exactly what was deducted (stored on the transaction as `moves`).
+  - The product editor shows HPP (cost of goods), margin and how many portions the stock allows. Ingredients are restocked and counted in Stok & Opname; low ingredients show on the dashboard and in reports.
 
 ## Notes for the backend later
 
 - The functions that change state (`confirmPayment`, `startSession`, `doClose`, `decide`, `doRestock`, `saveOpname`, ...) all call `save()` + `queue()`. Replace these with API calls, and keep the outbox for offline mode.
 - The data model follows RAD's: `shifts`, `tx` (+ `lines`), `sessions`, `stations`, `requests` (void/refund), `restocks`, `opnames`, `logs` (audit).
 - The session's rate is **locked at start** (including Happy Hour and moves between tiers). This is a business decision — confirm it with the client.
-- Out of scope, following PRD v1: multi-branch, loyalty/membership app, IoT TV/light control, ingredient recipes, tax.
+- Out of scope, following PRD v1: multi-branch, loyalty/membership app, IoT TV/light control, tax. (Ingredient recipes were added after v1 for the Store package.)
+- Saved data from before branding/recipes is migrated on load (`migrate()`): default brands are added and the demo ingredients/recipes are seeded.

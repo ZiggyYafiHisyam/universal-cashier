@@ -13,7 +13,7 @@
   --bg:#f3f3f1; --surface:#ffffff; --surface-2:#f7f7f5; --surface-3:#ebebe8;
   --border:#e1e1dd; --border-strong:#cfcfca;
   --text:#1c1c1a; --muted:#6a6a65; --faint:#9a9a94;
-  --accent:#2a2a28; --accent-text:#fafaf8; --accent-hover:#40403d;
+  --accent:#2a2a28; --accent-text:#fafaf8; --accent-hover:#40403d; --accent-soft:#ebebe8;
   --ok:#23845a; --info:#2f6fc6; --warn:#b07806; --danger:#c43c33; --off:#8a8a84;
   --series-1:#257de0; --series-2:#f47230;
   --shadow:0 1px 2px rgba(0,0,0,.05), 0 4px 16px rgba(0,0,0,.05);
@@ -25,7 +25,7 @@
     --bg:#141413; --surface:#1d1d1c; --surface-2:#232322; --surface-3:#2c2c2a;
     --border:#30302e; --border-strong:#3e3e3b;
     --text:#ececea; --muted:#a2a29c; --faint:#72726d;
-    --accent:#e9e9e6; --accent-text:#161615; --accent-hover:#d4d4d0;
+    --accent:#e9e9e6; --accent-text:#161615; --accent-hover:#d4d4d0; --accent-soft:#2c2c2a;
     --ok:#3dbb7e; --info:#5b95e6; --warn:#dba236; --danger:#ea6a60; --off:#7d7d78;
     --series-1:#338ced; --series-2:#e76624;
     --shadow:0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.25);
@@ -36,7 +36,7 @@
   --bg:#141413; --surface:#1d1d1c; --surface-2:#232322; --surface-3:#2c2c2a;
   --border:#30302e; --border-strong:#3e3e3b;
   --text:#ececea; --muted:#a2a29c; --faint:#72726d;
-  --accent:#e9e9e6; --accent-text:#161615; --accent-hover:#d4d4d0;
+  --accent:#e9e9e6; --accent-text:#161615; --accent-hover:#d4d4d0; --accent-soft:#2c2c2a;
   --ok:#3dbb7e; --info:#5b95e6; --warn:#dba236; --danger:#ea6a60; --off:#7d7d78;
   --series-1:#338ced; --series-2:#e76624;
   --shadow:0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.25);
@@ -92,9 +92,11 @@ label.lbl{display:block;font-size:12px;color:var(--muted);margin:0 0 4px;font-we
 .brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px}
 .logo{width:34px;height:34px;border-radius:9px;background:var(--accent);color:var(--accent-text);display:grid;place-items:center;font-weight:800;font-size:14px;flex:none}
 .brand b{display:block;font-size:14px;line-height:1.2}
+.logo.img{background:#fff;border:1px solid var(--border);overflow:hidden;padding:2px}
+.logo.img img{width:100%;height:100%;object-fit:contain;display:block}
 .nav{display:flex;align-items:center;gap:10px;height:38px;padding:0 10px;border-radius:var(--radius-sm);cursor:pointer;color:var(--muted);font-weight:550;border:0;background:transparent;width:100%;text-align:left}
 .nav:hover{background:var(--surface-3);color:var(--text)}
-.nav.on{background:var(--surface-3);color:var(--text)}
+.nav.on{background:var(--accent-soft);color:var(--text)}
 .nav svg{width:18px;height:18px;flex:none}
 .nav .badge{margin-left:auto}
 .side .foot{margin-top:auto;padding:10px;border-top:1px solid var(--border);font-size:12px}
@@ -215,9 +217,24 @@ table.t{width:100%;border-collapse:collapse}
 .pkgopt.on:disabled{opacity:1}
 .pkgopt b{display:flex;align-items:center;gap:8px}
 
+/* ---------- Brand settings ---------- */
+.swatches{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.swatch{width:30px;height:30px;border-radius:8px;border:1px solid var(--border-strong);cursor:pointer;padding:0;flex:none}
+.swatch.on{outline:2px solid var(--text);outline-offset:2px}
+.swatch.neutral{background:linear-gradient(135deg,#2a2a28 50%,#e9e9e6 50%)}
+.colorin{width:36px;height:32px;padding:0 2px;border:1px solid var(--border-strong);border-radius:8px;background:var(--surface);cursor:pointer}
+.logobox{width:64px;height:64px;border-radius:12px;border:1px dashed var(--border-strong);display:grid;place-items:center;overflow:hidden;background:#fff;flex:none}
+.logobox img{width:100%;height:100%;object-fit:contain}
+.bprev{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.bprev .pane{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:var(--radius);padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.bprev .pane .nav{height:32px;cursor:default}
+.bprev .pane .lab{font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.recipe-row{display:grid;grid-template-columns:minmax(0,1fr) 90px 56px 30px;gap:6px;align-items:center;margin-bottom:6px}
+.recipe-row .u{font-size:12px;color:var(--muted)}
+
 /* ---------- Receipt / print ---------- */
 .receipt{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;background:#fff;color:#111;padding:16px;border-radius:8px;border:1px solid var(--border);width:300px;margin:0 auto;line-height:1.5}
-.receipt .c{text-align:center} .receipt hr{border:0;border-top:1px dashed #999;margin:6px 0}
+.receipt .c{text-align:center;white-space:pre-line} .receipt hr{border:0;border-top:1px dashed #999;margin:6px 0}
 .receipt .r{display:flex;justify-content:space-between;gap:8px}
 #print-area{display:none}
 @media print{
@@ -283,6 +300,7 @@ const ICONS = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  flask: '<path d="M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21.5h11.6a2 2 0 0 0 1.7-3L14 9V3"/><path d="M7.5 15h9"/>',
   out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
 };
 const ic = (n, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ''}</svg>`;
@@ -293,6 +311,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const rp = (n) => 'Rp ' + Math.round(n || 0).toLocaleString('id-ID');
 const rpk = (n) => n >= 1e6 ? 'Rp ' + (n / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' jt' : n >= 1e3 ? 'Rp ' + Math.round(n / 1e3) + 'rb' : rp(n);
 const num = (v) => parseInt(String(v ?? '').replace(/\D/g, ''), 10) || 0;
+const dec = (v) => { const n = parseFloat(String(v ?? '').replace(/[^\d.,-]/g, '').replace(',', '.')); return isFinite(n) ? n : 0; };
+const fq = (n) => (Math.round((n || 0) * 100) / 100).toLocaleString('id-ID', { maximumFractionDigits: 2 });
 const uid = (p = 'id') => p + '_' + Math.random().toString(36).slice(2, 9);
 const pad = (n) => String(n).padStart(2, '0');
 const hm = (t) => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
@@ -309,9 +329,9 @@ function rng(seed) { return function () { seed |= 0; seed = seed + 0x6D2B79F5 | 
 let S;
 const UI = { page: null, cat: 'Semua', search: '', cart: [], orderType: 'dinein', table: '', discount: { type: 'pct', val: 0 }, pay: null, range: 'today', rtab: 'tx', stFilter: 'all', histFilter: 'shift', histQ: '', logQ: '', prodQ: '' };
 
-function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Penyimpanan lokal penuh/terblokir', 'danger'); } }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); return true; } catch (e) { toast('Penyimpanan lokal penuh/terblokir', 'danger'); return false; } }
 function load() {
-  try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S && S.v === 1) return; } } catch (e) {}
+  try { const raw = localStorage.getItem(KEY); if (raw) { S = JSON.parse(raw); if (S && S.v === 1) { migrate(S); save(); return; } } } catch (e) {}
   S = seed(); save();
 }
 const items = () => S.catalog[S.pkg];
@@ -321,6 +341,36 @@ const me = () => S.session;
 const isOwner = () => S.session && S.session.role === 'owner';
 const actor = () => S.session ? (S.session.role === 'owner' ? 'Owner' : S.session.name) : 'Sistem';
 const bizName = () => S.biz[S.pkg];
+const brandOf = (pk) => S.brand[pk];
+const brand = () => brandOf(S.pkg);
+const logoHTML = () => brand().logo ? `<div class="logo img"><img src="${esc(brand().logo)}" alt=""></div>` : `<div class="logo">${esc(bizName().slice(0, 1))}</div>`;
+
+/* ---------------- stock: products, ingredients, recipes ---------------- */
+// A product with a recipe has no stock of its own: its stock is how many
+// portions its ingredients allow, and selling it deducts the ingredients.
+const ings = (pk = S.pkg) => S.ingredients[pk];
+const ingById = (id) => S.ingredients.store.concat(S.ingredients.service).find((g) => g.id === id);
+const stockRef = (id) => ingById(id) || itemById(id);
+const hasRecipe = (it) => !!(it && it.recipe && it.recipe.length);
+function stockOf(it) {
+  if (!it) return 0;
+  if (!hasRecipe(it)) return it.stock;
+  return Math.max(0, Math.min(...it.recipe.map((r) => { const g = ingById(r.ingId); return g && r.qty > 0 ? Math.floor(g.stock / r.qty + 1e-9) : 0; })));
+}
+const recipeCost = (recipe) => recipe.reduce((a, r) => { const g = ingById(r.ingId); return a + (g ? (g.cost || 0) * r.qty : 0); }, 0);
+// lines → { stockRefId: qty } (ingredient ids for recipe items, item ids otherwise)
+function needsOf(lines) {
+  const m = {};
+  lines.forEach((l) => { const it = itemById(l.itemId); if (!it) return;
+    if (hasRecipe(it)) it.recipe.forEach((r) => { m[r.ingId] = (m[r.ingId] || 0) + r.qty * l.qty; });
+    else m[it.id] = (m[it.id] || 0) + l.qty; });
+  return m;
+}
+function moveStock(moves, sign) { Object.entries(moves).forEach(([k, q]) => { const r = stockRef(k); if (r) r.stock = Math.max(0, Math.round((r.stock + sign * q) * 1000) / 1000); }); }
+function canAdd(it, extra = 1) { const m = needsOf([...UI.cart, { itemId: it.id, qty: extra }]); return Object.entries(m).every(([k, q]) => { const r = stockRef(k); return r && q <= r.stock + 1e-9; }); }
+// low-stock list: plain products + ingredients (recipe products follow their ingredients)
+const lowList = () => items().filter((i) => !hasRecipe(i) && i.stock <= i.min).map((i) => ({ name: i.name, stock: i.stock, min: i.min, unit: '' }))
+  .concat(ings().filter((g) => g.stock <= g.min).map((g) => ({ name: g.name, stock: g.stock, min: g.min, unit: g.unit })));
 
 function log(action, detail = '', who = actor()) { S.logs.unshift({ id: uid('lg'), at: Date.now(), who, action, detail, pkg: S.pkg }); if (S.logs.length > 600) S.logs.length = 600; }
 function queue(type, ref) {
@@ -386,6 +436,7 @@ function seed() {
     v: 1, pkg: 'store', theme: null, online: true, lastSync: now,
     biz: { store: 'Kopi & Mart Demo', service: 'Arena PS & Biliar Demo' },
     ownerPass: 'owner123',
+    brand: defaultBrand(), ingredients: { store: [], service: [] },
     staff: [
       { id: 'c1', name: 'Qori', pin: '1234', active: true },
       { id: 'c2', name: 'Zeke', pin: '5678', active: true },
@@ -419,6 +470,7 @@ function seed() {
   for (const pk of ['store', 'service']) {
     s.catalog[pk] = s.catalog[pk].map((r, i) => ({ id: pk[0] + 'i' + (i + 1), name: r[0], cat: r[1], price: r[2], stock: r[3], min: r[4], fnb: !!r[5], barcode: r[6] || '', packQty: r[7] || 0, packPrice: r[8] || 0, promo: r[9] || 0 }));
   }
+  seedIngredients(s);
   // ---- history: 14 days per package, one closed shift per day
   const R = rng(20261202);
   const pick = (a) => a[Math.floor(R() * a.length)];
@@ -491,8 +543,66 @@ function seed() {
   return s;
 }
 
+function defaultBrand() {
+  const b = () => ({ color: null, logo: '', address: 'Padang · Sumatera Barat', phone: '', social: '', wifi: '', footer: 'Terima kasih 🙏' });
+  return { store: b(), service: b() };
+}
+// demo ingredients + recipes for the Store package's FnB items (matched by name)
+function seedIngredients(s) {
+  if (s.ingredients.store.length) return;
+  const G = [
+    ['kopi', 'Biji kopi', 'gr', 2500, 500, 250], ['susu', 'Susu UHT', 'ml', 12000, 2000, 18], ['aren', 'Gula aren cair', 'ml', 1500, 300, 40],
+    ['teh', 'Bubuk teh', 'gr', 800, 150, 120], ['skm', 'Kental manis', 'ml', 2000, 400, 30], ['matcha', 'Matcha bubuk', 'gr', 400, 100, 600],
+    ['coklat', 'Coklat bubuk', 'gr', 900, 150, 200], ['cup', 'Cup 16oz + tutup', 'pcs', 300, 50, 900], ['nasi', 'Nasi putih', 'porsi', 40, 10, 3000],
+    ['telur', 'Telur', 'butir', 60, 15, 2200], ['mie', 'Mie telur', 'bks', 35, 10, 2500], ['bumbu', 'Bumbu & minyak', 'porsi', 80, 20, 1500],
+    ['roti', 'Roti tawar', 'lembar', 9, 10, 800], ['selai', 'Selai & mentega', 'porsi', 50, 10, 2000], ['kentang', 'Kentang beku', 'gr', 4000, 1000, 45],
+  ];
+  s.ingredients.store = G.map(([k, name, unit, stock, min, cost]) => ({ id: 'ing_' + k, name, unit, stock, min, cost }));
+  const RC = {
+    'Kopi Susu Gula Aren': { kopi: 18, susu: 150, aren: 30, cup: 1 }, 'Americano': { kopi: 18, cup: 1 }, 'Cappuccino': { kopi: 18, susu: 120, cup: 1 },
+    'Caffe Latte': { kopi: 18, susu: 200, cup: 1 }, 'Teh Tarik': { teh: 10, skm: 40, cup: 1 }, 'Matcha Latte': { matcha: 8, susu: 200, cup: 1 },
+    'Coklat': { coklat: 25, susu: 200, cup: 1 }, 'Nasi Goreng': { nasi: 1, telur: 1, bumbu: 1 }, 'Mie Goreng': { mie: 1, telur: 1, bumbu: 1 },
+    'Roti Bakar': { roti: 2, selai: 1 }, 'Kentang Goreng': { kentang: 150 },
+  };
+  s.catalog.store.forEach((it) => { const r = RC[it.name]; if (r && !hasRecipe(it)) it.recipe = Object.entries(r).map(([k, qty]) => ({ ingId: 'ing_' + k, qty })); });
+}
+// older saved data (before branding / recipes) gets safe defaults
+function migrate(s) {
+  if (!s.brand) s.brand = defaultBrand();
+  ['store', 'service'].forEach((pk) => { s.brand[pk] = { ...defaultBrand()[pk], ...(s.brand[pk] || {}) }; });
+  if (!s.ingredients) { s.ingredients = { store: [], service: [] }; seedIngredients(s); }
+}
+
+/* ---------------- brand colors ---------------- */
+const hex2rgb = (h) => { h = h.replace('#', ''); if (h.length === 3) h = h.split('').map((c) => c + c).join(''); const n = parseInt(h, 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const rgb2hex = (a) => '#' + a.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+const mixHex = (a, b, t) => { const A = hex2rgb(a), B = hex2rgb(b); return rgb2hex(A.map((v, i) => v + (B[i] - v) * t)); };
+const lum = (h) => { const [r, g, b] = hex2rgb(h).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+const normHex = (h) => { h = String(h || '').trim(); if (!h.startsWith('#')) h = '#' + h; if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(h)) return null; return rgb2hex(hex2rgb(h)); };
+const NEUTRAL = { light: { accent: '#2a2a28', text: '#fafaf8', hover: '#40403d', soft: '#ebebe8' }, dark: { accent: '#e9e9e6', text: '#161615', hover: '#d4d4d0', soft: '#2c2c2a' } };
+// one brand color → the accent set for light or dark mode
+function brandVars(color, dark) {
+  if (!color) return { ...NEUTRAL[dark ? 'dark' : 'light'], adjusted: false, faint: false };
+  const surf = dark ? '#1d1d1c' : '#ffffff';
+  let accent = color, t = 0;
+  if (dark) while (contrast(accent, surf) < 3 && t < 0.9) { t += 0.05; accent = mixHex(color, '#ffffff', t); }
+  const text = contrast(accent, '#ffffff') >= contrast(accent, '#161615') ? '#ffffff' : '#161615';
+  const hover = dark ? mixHex(accent, '#ffffff', 0.14) : mixHex(accent, '#000000', 0.12);
+  const soft = mixHex(surf, accent, dark ? 0.22 : 0.12);
+  return { accent, text, hover, soft, adjusted: t > 0, faint: !dark && contrast(color, surf) < 1.5 };
+}
+const BRAND_PROPS = { '--accent': 'accent', '--accent-text': 'text', '--accent-hover': 'hover', '--accent-soft': 'soft' };
+function applyBrand() {
+  const st = document.documentElement.style; const c = S.brand && brand().color;
+  if (!c) { Object.keys(BRAND_PROPS).forEach((p) => st.removeProperty(p)); return; }
+  const v = brandVars(c, currentTheme() === 'dark');
+  Object.entries(BRAND_PROPS).forEach(([p, k]) => st.setProperty(p, v[k]));
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (S && !S.theme) applyBrand(); });
+
 /* ---------------- theme ---------------- */
-function applyTheme() { if (S.theme) document.documentElement.dataset.theme = S.theme; else delete document.documentElement.dataset.theme; }
+function applyTheme() { if (S.theme) document.documentElement.dataset.theme = S.theme; else delete document.documentElement.dataset.theme; applyBrand(); }
 function currentTheme() { return S.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
 function toggleTheme() { S.theme = currentTheme() === 'dark' ? 'light' : 'dark'; save(); applyTheme(); render(); }
 
@@ -526,10 +636,10 @@ document.addEventListener('mousemove', (e) => {
 const NAV = {
   cashier_store: [['pos', 'Kasir', 'pos'], ['history', 'Riwayat', 'history'], ['stock', 'Stok', 'box'], ['close', 'Tutup Shift', 'lock']],
   cashier_service: [['floor', 'Lantai Stasiun', 'floor'], ['pos', 'Kasir Snack', 'pos'], ['history', 'Riwayat', 'history'], ['stock', 'Stok', 'box'], ['close', 'Tutup Shift', 'lock']],
-  owner: [['dash', 'Dashboard', 'dash'], ['reports', 'Laporan', 'report'], ['products', 'Produk & Harga', 'tag'], ['ostock', 'Stok & Opname', 'box'], ['approvals', 'Persetujuan', 'check'], ['staff', 'Staf', 'users'], ['logs', 'Log Aktivitas', 'log'], ['settings', 'Pengaturan', 'gear']],
+  owner: [['dash', 'Dashboard', 'dash'], ['reports', 'Laporan', 'report'], ['products', 'Produk & Harga', 'tag'], ['ingr', 'Bahan Baku', 'flask'], ['ostock', 'Stok & Opname', 'box'], ['approvals', 'Persetujuan', 'check'], ['staff', 'Staf', 'users'], ['logs', 'Log Aktivitas', 'log'], ['settings', 'Pengaturan', 'gear']],
 };
-const TITLES = { pos: 'Kasir', floor: 'Lantai Stasiun', history: 'Riwayat Transaksi', stock: 'Stok Barang', close: 'Tutup Shift', dash: 'Dashboard', reports: 'Laporan', products: 'Produk & Harga', ostock: 'Stok & Opname', approvals: 'Persetujuan Void / Refund', staff: 'Staf & Akses', logs: 'Log Aktivitas', settings: 'Pengaturan' };
-const navList = () => isOwner() ? NAV.owner : NAV['cashier_' + S.pkg];
+const TITLES = { pos: 'Kasir', floor: 'Lantai Stasiun', history: 'Riwayat Transaksi', stock: 'Stok Barang', close: 'Tutup Shift', dash: 'Dashboard', reports: 'Laporan', products: 'Produk & Harga', ingr: 'Bahan Baku & Resep', ostock: 'Stok & Opname', approvals: 'Persetujuan Void / Refund', staff: 'Staf & Akses', logs: 'Log Aktivitas', settings: 'Pengaturan' };
+const navList = () => isOwner() ? NAV.owner.filter((n) => n[0] !== 'ingr' || S.pkg === 'store') : NAV['cashier_' + S.pkg];
 
 function render() {
   applyTheme();
@@ -542,7 +652,7 @@ function render() {
   const u = S.session;
   $('root').innerHTML = `<div class="app">
     <aside class="side">
-      <div class="brand"><div class="logo">${esc(bizName().slice(0, 1))}</div><div><b>${esc(bizName())}</b><span class="small muted">${S.pkg === 'store' ? 'Store Package' : 'Service Package'}</span></div></div>
+      <div class="brand">${logoHTML()}<div><b>${esc(bizName())}</b><span class="small muted">${S.pkg === 'store' ? 'Store Package' : 'Service Package'}</span></div></div>
       ${list.map(([k, label, icon]) => `<button class="nav ${UI.page === k ? 'on' : ''}" onclick="go('${k}')">${ic(icon)}<span>${label}</span>${k === 'approvals' && pend ? `<span class="badge warn">${pend}</span>` : ''}</button>`).join('')}
       <div class="foot muted">${u.role === 'owner' ? 'Masuk sebagai <b>Owner</b>' : `Shift <b>${esc(u.name)}</b> sejak ${hm(activeShift()?.openAt)}`}<br><span class="faint">Mockup v0.1 · data lokal</span></div>
     </aside>
@@ -561,11 +671,12 @@ function render() {
     </main></div>`;
   paintSync(); paintClock(); renderPage();
 }
-function go(p) { UI.page = p; render(); window.scrollTo(0, 0); }
+function go(p) { UI.page = p; if (p === 'settings') UI.bd = null; render(); window.scrollTo(0, 0); }
 function renderPage() {
   const el = $('page'); if (!el) return;
-  const fn = { pos: posPage, floor: floorPage, history: historyPage, stock: stockPage, close: closePage, dash: dashPage, reports: reportsPage, products: productsPage, ostock: ownerStockPage, approvals: approvalsPage, staff: staffPage, logs: logsPage, settings: settingsPage }[UI.page];
+  const fn = { pos: posPage, floor: floorPage, history: historyPage, stock: stockPage, close: closePage, dash: dashPage, reports: reportsPage, products: productsPage, ingr: ingredientsPage, ostock: ownerStockPage, approvals: approvalsPage, staff: staffPage, logs: logsPage, settings: settingsPage }[UI.page];
   el.innerHTML = fn ? fn() : '';
+  if (UI.page === 'settings') paintBrandDraft();
   if (UI.page === 'pos') setTimeout(() => $('scan')?.focus(), 0);
 }
 function paintClock() { const c = $('clock'); if (c) { const d = new Date(); c.textContent = d.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' + hm(d) + ':' + pad(d.getSeconds()); } }
@@ -580,9 +691,10 @@ function renderLogin() {
   // an open shift belongs to one package: the cashier side is locked to it
   const lockPkg = !!sh && loginTab === 'cashier';
   if (lockPkg && S.pkg !== sh.pkg) S.pkg = sh.pkg;
+  applyTheme();
   $('root').innerHTML = `<div class="login">
     <div class="hero">
-      <div class="row"><div class="logo">${esc(bizName().slice(0, 1))}</div><div><b>${esc(bizName())}</b><div class="small muted">Universal Cashier · ${S.pkg === 'store' ? 'Store Package' : 'Service Package'}</div></div></div>
+      <div class="row">${logoHTML()}<div><b>${esc(bizName())}</b><div class="small muted">Universal Cashier · ${S.pkg === 'store' ? 'Store Package' : 'Service Package'}</div></div></div>
       <div>
         <h1 style="font-size:30px;line-height:1.15;max-width:440px">Satu kasir untuk toko, kafe, rental PS, dan biliar.</h1>
         <p class="muted" style="max-width:440px">Buka shift dengan kas awal, layani pelanggan, lalu tutup shift dengan hitung uang per pecahan. Selisih kasir langsung terlihat oleh Owner.</p>
@@ -678,11 +790,11 @@ function prodsHTML() {
   const list = items().filter((i) => (UI.cat === 'Semua' || i.cat === UI.cat) && (!q || i.name.toLowerCase().includes(q) || i.barcode.includes(q)));
   if (!list.length) return `<div class="empty" style="grid-column:1/-1">Produk tidak ditemukan.</div>`;
   return list.map((i) => {
-    const out = i.stock <= 0, low = !out && i.stock <= i.min;
+    const stk = stockOf(i), out = stk <= 0, low = !out && stk <= i.min;
     return `<button class="prod ${out ? 'out' : ''}" ${out ? 'disabled' : ''} onclick="tapItem('${i.id}')">
       <div class="meta">${i.fnb ? '<span class="badge">Varian</span>' : ''}${i.promo ? `<span class="badge info">-${i.promo}%</span>` : ''}${i.packQty ? `<span class="badge">${i.packQty} = ${rpk(i.packPrice)}</span>` : ''}</div>
       <div class="nm">${esc(i.name)}</div>
-      <div class="row between"><span class="pr">${i.promo ? `<s class="faint small">${rpk(i.price)}</s> ` : ''}${rp(unitPrice(i))}</span><span class="small ${out ? '' : low ? '' : 'faint'}" style="${out ? 'color:var(--danger)' : low ? 'color:var(--warn)' : ''}">${out ? 'Habis' : 'Stok ' + i.stock}</span></div>
+      <div class="row between"><span class="pr">${i.promo ? `<s class="faint small">${rpk(i.price)}</s> ` : ''}${rp(unitPrice(i))}</span><span class="small ${out ? '' : low ? '' : 'faint'}" style="${out ? 'color:var(--danger)' : low ? 'color:var(--warn)' : ''}">${out ? 'Habis' : 'Stok ' + stk}</span></div>
     </button>`;
   }).join('');
 }
@@ -700,7 +812,7 @@ function scanKey(e) {
 const inCart = (id) => UI.cart.filter((l) => l.itemId === id).reduce((a, l) => a + l.qty, 0);
 function tapItem(id) {
   const it = itemById(id); if (!it) return;
-  if (inCart(id) >= it.stock) { toast(`Stok ${it.name} tidak cukup`, 'warn'); return; }
+  if (!canAdd(it)) { toast(hasRecipe(it) ? `Bahan untuk ${it.name} tidak cukup` : `Stok ${it.name} tidak cukup`, 'warn'); return; }
   if (it.fnb) { openMods(it); return; }
   addLine(it, '', '');
 }
@@ -755,7 +867,7 @@ function cartHTML() {
 }
 function cartQty(i, d) {
   const l = UI.cart[i]; if (!l) return; const it = itemById(l.itemId);
-  if (d > 0 && inCart(l.itemId) >= it.stock) { toast('Stok tidak cukup', 'warn'); return; }
+  if (d > 0 && !canAdd(it)) { toast(hasRecipe(it) ? 'Bahan baku tidak cukup' : 'Stok tidak cukup', 'warn'); return; }
   l.qty += d; if (l.qty <= 0) UI.cart.splice(i, 1); paintCart();
 }
 function clearCart() { UI.cart = []; UI.discount = { type: 'pct', val: 0 }; UI.table = ''; paintCart(); }
@@ -812,7 +924,8 @@ function openToTab() {
 }
 function cartToTab(sid) {
   const s = S.sessions.find((x) => x.id === sid); const st = S.stations.find((x) => x.id === s.stationId);
-  UI.cart.forEach((l) => { const it = itemById(l.itemId); it.stock -= l.qty; s.tab.push({ itemId: l.itemId, name: l.name + (l.mods ? ` (${l.mods})` : ''), price: unitPrice(it), qty: l.qty }); });
+  moveStock(needsOf(UI.cart), -1);
+  UI.cart.forEach((l) => { const it = itemById(l.itemId); s.tab.push({ itemId: l.itemId, name: l.name + (l.mods ? ` (${l.mods})` : ''), price: unitPrice(it), qty: l.qty }); });
   log('Tambah ke tab', `${st.name}: ${UI.cart.map((l) => l.qty + '× ' + l.name).join(', ')}`); save(); closeModal(); toast(`Masuk ke tab ${st.name}`, 'ok'); clearCart(); paintProds();
 }
 
@@ -854,7 +967,8 @@ function confirmPayment() {
     sub: p.sub, disc: p.disc, total: p.total, method: p.method, paid: p.method === 'cash' ? p.recv : p.total, status: 'paid', synced: false,
     orderType: p.kind === 'sale' && items().some((i) => i.fnb) && S.pkg === 'store' ? UI.orderType : '', table: p.kind === 'sale' ? UI.table : '', station: p.station || '', minutes: p.minutes || 0 };
   // automatic stock sync (sale lines only; tab items were deducted when added)
-  if (p.kind === 'sale') tx.lines.forEach((l) => { const it = itemById(l.itemId); if (it) it.stock = Math.max(0, it.stock - l.qty); });
+  // recipe items deduct their ingredients; the exact moves are kept so a void returns the same amounts
+  if (p.kind === 'sale') { tx.moves = needsOf(tx.lines); moveStock(tx.moves, -1); }
   S.tx.push(tx); queue('tx', tx.id);
   log(p.kind === 'rental' ? 'Selesai sewa' : 'Transaksi', `${tx.code} · ${rp(tx.total)} · ${p.method.toUpperCase()}`);
   if (p.kind === 'sale') {
@@ -864,7 +978,7 @@ function confirmPayment() {
   if (p.kind === 'rental' && p.sessionId) finishSession(p.sessionId, tx);
   save(); closeModal(); showReceipt(tx.id, p.method === 'cash' ? p.recv - p.total : 0);
   renderPage(); paintSync();
-  const lows = tx.lines.map((l) => itemById(l.itemId)).filter((it) => it && it.stock <= it.min);
+  const lows = Object.keys(tx.moves || needsOf(tx.lines)).map(stockRef).filter((r) => r && r.stock <= r.min);
   if (lows.length) setTimeout(() => toast(`Stok menipis: ${[...new Set(lows.map((i) => i.name))].join(', ')}`, 'warn'), 600);
 }
 function receiptHTML(tx, kitchen = false) {
@@ -874,8 +988,9 @@ function receiptHTML(tx, kitchen = false) {
     return `<div class="receipt"><div class="c"><b>SLIP DAPUR / BAR</b></div><div class="c">${tx.orderType === 'takeaway' ? 'TAKEAWAY' : 'DINE-IN'}${tx.table ? ' · ' + esc(tx.table) : ''}</div><div class="c">${tx.code} · ${hm(tx.at)}</div><hr>
       ${lines.map((l) => `<div><b>${l.qty} × ${esc(l.name)}</b></div>${l.mods ? `<div>&nbsp;&nbsp;- ${esc(l.mods)}</div>` : ''}${l.note ? `<div>&nbsp;&nbsp;* ${esc(l.note)}</div>` : ''}`).join('')}<hr><div class="c">Kasir: ${esc(tx.cashier)}</div></div>`;
   }
+  const b = brandOf(tx.pkg);
   return `<div class="receipt">
-    <div class="c"><b>${esc(S.biz[tx.pkg])}</b></div><div class="c">Padang · Sumatera Barat</div><hr>
+    ${receiptHead(S.biz[tx.pkg], b)}
     <div class="r"><span>${tx.code}</span><span>${hm(tx.at)}</span></div><div class="r"><span>${new Date(tx.at).toLocaleDateString('id-ID')}</span><span>Kasir: ${esc(tx.cashier)}</span></div>
     ${tx.station ? `<div>Stasiun: ${esc(tx.station)}</div>` : ''}${tx.orderType ? `<div>${tx.orderType === 'takeaway' ? 'Takeaway' : 'Dine-In'}${tx.table ? ' · ' + esc(tx.table) : ''}</div>` : ''}<hr>
     ${tx.lines.map((l) => `<div>${esc(l.name)}${l.mods ? ` <i>(${esc(l.mods)})</i>` : ''}</div><div class="r"><span>&nbsp;&nbsp;${l.qty} × ${(l.price).toLocaleString('id-ID')}</span><span>${l.total.toLocaleString('id-ID')}</span></div>`).join('')}
@@ -883,8 +998,10 @@ function receiptHTML(tx, kitchen = false) {
     <div class="r"><b>TOTAL</b><b>${rp(tx.total)}</b></div><div class="r"><span>${tx.method === 'cash' ? 'Tunai' : 'QRIS'}</span><span>${tx.paid.toLocaleString('id-ID')}</span></div>
     ${tx.method === 'cash' ? `<div class="r"><span>Kembali</span><span>${(tx.paid - tx.total).toLocaleString('id-ID')}</span></div>` : ''}
     ${tx.status !== 'paid' ? `<hr><div class="c"><b>${tx.status === 'voided' ? '*** VOID ***' : '*** MENUNGGU VOID ***'}</b></div>` : ''}
-    <hr><div class="c">Terima kasih 🙏</div><div class="c" style="font-size:10px">${sh ? 'Shift ' + esc(sh.cashier) : ''} · Universal Cashier</div></div>`;
+    ${receiptFoot(b)}<div class="c" style="font-size:10px">${sh ? 'Shift ' + esc(sh.cashier) : ''} · Universal Cashier</div></div>`;
 }
+const receiptHead = (name, b) => `<div class="c"><b>${esc(name)}</b></div>${b.address ? `<div class="c">${esc(b.address)}</div>` : ''}${b.phone ? `<div class="c">${esc(b.phone)}</div>` : ''}<hr>`;
+const receiptFoot = (b) => `<hr>${b.footer ? `<div class="c">${esc(b.footer)}</div>` : ''}${b.social ? `<div class="c">${esc(b.social)}</div>` : ''}${b.wifi ? `<div class="c">WiFi: ${esc(b.wifi)}</div>` : ''}`;
 function showReceipt(txId, change = null) {
   const tx = S.tx.find((t) => t.id === txId);
   const hasK = tx.lines.some((l) => l.fnb) && tx.pkg === 'store';
@@ -1121,16 +1238,17 @@ function sendVoid(id) {
    ===================================================================== */
 function stockPage() {
   const q = UI.prodQ.toLowerCase();
-  const list = items().filter((i) => !q || i.name.toLowerCase().includes(q)).slice().sort((a, b) => (a.stock - a.min) - (b.stock - b.min));
-  const low = items().filter((i) => i.stock <= i.min).length;
+  const list = items().filter((i) => !q || i.name.toLowerCase().includes(q)).slice().sort((a, b) => (stockOf(a) - a.min) - (stockOf(b) - b.min));
+  const low = lowList().length;
   return `<div class="row between wrap mb"><div class="note small">Kasir hanya melihat stok. Restock & stock opname dilakukan Owner. ${low ? `<b style="color:var(--warn)">${low} item menipis.</b>` : ''}</div>
     <input class="in" style="max-width:260px" placeholder="Cari produk" value="${esc(UI.prodQ)}" oninput="UI.prodQ=this.value;$('stk').innerHTML=stockRows()"></div>
-    <div class="card flush scroll-x"><table class="t"><thead><tr><th>Produk</th><th>Kategori</th><th>Barcode</th><th class="r">Harga</th><th class="r">Stok</th><th class="r">Min.</th><th>Status</th></tr></thead><tbody id="stk">${stockRows(list)}</tbody></table></div>`;
+    <div class="card flush scroll-x"><table class="t"><thead><tr><th>Produk</th><th>Kategori</th><th>Barcode</th><th class="r">Harga</th><th class="r">Stok</th><th class="r">Min.</th><th>Status</th></tr></thead><tbody id="stk">${stockRows(list)}</tbody></table></div>
+    ${ings().length ? `<h2 class="mt2 mb">Bahan baku</h2><div class="card flush scroll-x"><table class="t"><thead><tr><th>Bahan</th><th class="r">Stok</th><th class="r">Min.</th><th>Status</th></tr></thead><tbody>${ings().slice().sort((a, b) => (a.stock - a.min) - (b.stock - b.min)).map((g) => `<tr><td><b>${esc(g.name)}</b></td><td class="r"><b class="num">${fq(g.stock)}</b> <span class="small muted">${esc(g.unit)}</span></td><td class="r muted num">${fq(g.min)}</td><td>${stockBadge(g)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
 }
 function stockRows(list) {
   const q = UI.prodQ.toLowerCase();
-  list = list || items().filter((i) => !q || i.name.toLowerCase().includes(q)).slice().sort((a, b) => (a.stock - a.min) - (b.stock - b.min));
-  return list.map((i) => `<tr><td><b>${esc(i.name)}</b></td><td class="muted">${esc(i.cat)}</td><td class="num small muted">${i.barcode || '—'}</td><td class="r money">${rp(i.price)}</td><td class="r"><b class="num">${i.stock}</b></td><td class="r muted num">${i.min}</td><td>${stockBadge(i)}</td></tr>`).join('');
+  list = list || items().filter((i) => !q || i.name.toLowerCase().includes(q)).slice().sort((a, b) => (stockOf(a) - a.min) - (stockOf(b) - b.min));
+  return list.map((i) => `<tr><td><b>${esc(i.name)}</b>${hasRecipe(i) ? ' <span class="badge" title="Stok dihitung dari bahan baku">Resep</span>' : ''}</td><td class="muted">${esc(i.cat)}</td><td class="num small muted">${i.barcode || '—'}</td><td class="r money">${rp(i.price)}</td><td class="r"><b class="num">${stockOf(i)}</b></td><td class="r muted num">${i.min}</td><td>${stockBadge({ stock: stockOf(i), min: i.min })}</td></tr>`).join('');
 }
 const stockBadge = (i) => i.stock <= 0 ? '<span class="badge danger">Habis</span>' : i.stock <= i.min ? '<span class="badge warn">Menipis</span>' : '<span class="badge ok">Aman</span>';
 
@@ -1201,7 +1319,7 @@ function dashPage() {
   const today = txIn(startOfDay()); const omset = today.reduce((a, t) => a + t.total, 0);
   const yest = txIn(startOfDay() - 86400000, startOfDay(Date.now() - 86400000) + (Date.now() - startOfDay())).reduce((a, t) => a + t.total, 0);
   const delta = yest ? Math.round((omset - yest) / yest * 100) : 0;
-  const lows = items().filter((i) => i.stock <= i.min);
+  const lows = lowList();
   const pend = S.requests.filter((r) => r.status === 'pending' && r.pkg === S.pkg);
   const unver = S.shifts.filter((s) => s.pkg === S.pkg && s.closeAt && !s.verified);
   const sh0 = activeShift(); const sh = sh0 && sh0.pkg === S.pkg ? sh0 : null;
@@ -1233,7 +1351,7 @@ function dashPage() {
         <div class="col mt small"><div class="row between"><span class="row"><span class="sw" style="background:var(--series-1)"></span>Tunai</span><span class="money">${rp(cash)} · ${Math.round(cash / omset * 100)}%</span></div><div class="row between"><span class="row"><span class="sw" style="background:var(--series-2)"></span>QRIS</span><span class="money">${rp(qris)} · ${Math.round(qris / omset * 100)}%</span></div></div>` : '<div class="empty">Belum ada transaksi.</div>'}
       </div>
       <div class="card"><div class="card-h"><h2>Terlaris · 7 hari</h2><span class="small muted">qty</span></div>${top.length ? top.map(([n, q]) => `<div class="hbar"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(n)}</span><div class="track"><i style="width:${q / top[0][1] * 100}%" data-tip="${esc(n)}: ${q}"></i></div><span class="r num" style="text-align:right">${q}</span></div>`).join('') : '<div class="empty">—</div>'}</div>
-      <div class="card"><div class="card-h"><h2>Stok menipis</h2><button class="btn sm" onclick="go('ostock')">Restock</button></div>${lows.length ? lows.map((i) => `<div class="row between" style="padding:6px 0;border-bottom:1px dashed var(--border)"><span>${esc(i.name)}</span><span>${stockBadge(i)} <b class="num">${i.stock}</b></span></div>`).join('') : '<div class="empty">Semua stok aman.</div>'}</div>
+      <div class="card"><div class="card-h"><h2>Stok menipis</h2><button class="btn sm" onclick="go('ostock')">Restock</button></div>${lows.length ? lows.map((i) => `<div class="row between" style="padding:6px 0;border-bottom:1px dashed var(--border)"><span>${esc(i.name)}</span><span>${stockBadge(i)} <b class="num">${fq(i.stock)}</b>${i.unit ? ` <span class="small muted">${esc(i.unit)}</span>` : ''}</span></div>`).join('') : '<div class="empty">Semua stok aman.</div>'}</div>
     </div>
     ${svc ? `<div class="card mt"><div class="card-h"><h2>Lantai saat ini</h2><span class="small muted">read-only · operator yang mengelola sesi</span></div><div class="stations" style="pointer-events:none">${S.stations.map(stCard).join('')}</div></div>` : ''}
     <div class="card mt flush"><div class="card-h" style="padding:16px 16px 0"><h2>Tutup shift terakhir</h2><button class="btn sm" onclick="UI.rtab='shifts';go('reports')">Semua</button></div>${shiftTable(S.shifts.filter((s) => s.pkg === S.pkg && s.closeAt).slice(-5).reverse())}</div>`;
@@ -1296,10 +1414,11 @@ function printReport() {
   const omset = tx.reduce((a, t) => a + t.total, 0); const cash = tx.filter((t) => t.method === 'cash').reduce((a, t) => a + t.total, 0);
   const shifts = S.shifts.filter((s) => s.pkg === S.pkg && s.closeAt && s.closeAt >= from);
   const lbl = { today: 'Hari ini', '7d': '7 hari terakhir', '30d': '30 hari terakhir' }[UI.range];
-  printHTML(`<div class="report" style="font:12px/1.5 Arial,sans-serif;padding:16px"><h2 style="margin:0">${esc(bizName())} — Laporan ${lbl}</h2><p>Dicetak ${dfull(Date.now())}</p>
+  const b = brand();
+  printHTML(`<div class="report" style="font:12px/1.5 Arial,sans-serif;padding:16px"><div style="display:flex;gap:12px;align-items:center">${b.logo ? `<img src="${esc(b.logo)}" alt="" style="height:44px;max-width:120px;object-fit:contain">` : ''}<div><h2 style="margin:0">${esc(bizName())} — Laporan ${lbl}</h2>${b.address || b.phone ? `<div>${esc([b.address, b.phone].filter(Boolean).join(' · '))}</div>` : ''}</div></div><p>Dicetak ${dfull(Date.now())}</p>
     <table style="border-collapse:collapse;width:100%;margin:10px 0" border="1" cellpadding="6"><tr><td>Omset</td><td>${rp(omset)}</td><td>Transaksi</td><td>${tx.length}</td></tr><tr><td>Tunai</td><td>${rp(cash)}</td><td>QRIS</td><td>${rp(omset - cash)}</td></tr></table>
     <h3>Tutup shift</h3><table style="border-collapse:collapse;width:100%" border="1" cellpadding="5"><tr><th>Kasir</th><th>Tanggal</th><th>Seharusnya</th><th>Dihitung</th><th>Selisih</th><th>Catatan</th></tr>${shifts.map((s) => `<tr><td>${esc(s.cashier)}</td><td>${dshort(s.openAt)}</td><td>${rp(s.expectedCash)}</td><td>${rp(s.countedCash)}</td><td>${rp(s.variance)}</td><td>${esc(s.note || '')}</td></tr>`).join('')}</table>
-    <h3>Stok menipis</h3><p>${items().filter((i) => i.stock <= i.min).map((i) => `${esc(i.name)} (${i.stock})`).join(', ') || 'Tidak ada'}</p></div>`);
+    <h3>Stok menipis</h3><p>${lowList().map((i) => `${esc(i.name)} (${fq(i.stock)}${i.unit ? ' ' + esc(i.unit) : ''})`).join(', ') || 'Tidak ada'}</p></div>`);
 }
 
 /* =====================================================================
@@ -1320,31 +1439,67 @@ function productsPage() {
 }
 function prodRows() {
   const q = UI.prodQ.toLowerCase();
-  return items().filter((i) => !q || i.name.toLowerCase().includes(q)).map((i) => `<tr><td><b>${esc(i.name)}</b>${i.fnb ? ' <span class="badge">Varian</span>' : ''}</td><td class="muted">${esc(i.cat)}</td><td class="r money">${rp(i.price)}</td><td class="small">${i.packQty ? `${i.packQty} pcs = ${rp(i.packPrice)}` : '—'}</td><td>${i.promo ? `<span class="badge info">-${i.promo}%</span>` : '—'}</td><td class="r num">${i.stock}</td><td class="small num muted">${i.barcode || '—'}</td><td class="r"><button class="btn sm" onclick="editProduct('${i.id}')">Ubah</button></td></tr>`).join('');
+  return items().filter((i) => !q || i.name.toLowerCase().includes(q)).map((i) => `<tr><td><b>${esc(i.name)}</b>${i.fnb ? ' <span class="badge">Varian</span>' : ''}</td><td class="muted">${esc(i.cat)}</td><td class="r money">${rp(i.price)}</td><td class="small">${i.packQty ? `${i.packQty} pcs = ${rp(i.packPrice)}` : '—'}</td><td>${i.promo ? `<span class="badge info">-${i.promo}%</span>` : '—'}</td><td class="r num">${stockOf(i)}${hasRecipe(i) ? ' <span class="badge" title="Stok dihitung dari bahan baku">Resep</span>' : ''}</td><td class="small num muted">${i.barcode || '—'}</td><td class="r"><button class="btn sm" onclick="editProduct('${i.id}')">Ubah</button></td></tr>`).join('');
 }
 function editProduct(id) {
   const i = id ? itemById(id) : { name: '', cat: items()[0]?.cat || 'Umum', price: 0, stock: 0, min: 5, barcode: '', fnb: false, packQty: 0, packPrice: 0, promo: 0 };
   const cats = [...new Set(items().map((x) => x.cat))];
+  const rcp = S.pkg === 'store';
+  UI.recipe = (i.recipe || []).map((r) => ({ ...r }));
   modal(id ? 'Ubah produk' : 'Produk baru', `
     <div class="field"><label class="lbl" for="p-name">Nama</label><input class="in" id="p-name" value="${esc(i.name)}" autofocus></div>
     <div class="grid g2"><div class="field"><label class="lbl" for="p-cat">Kategori</label><input class="in" id="p-cat" list="catlist" value="${esc(i.cat)}"><datalist id="catlist">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></div>
-      <div class="field"><label class="lbl" for="p-price">Harga satuan</label><input class="in" id="p-price" inputmode="numeric" value="${i.price}"></div></div>
+      <div class="field"><label class="lbl" for="p-price">Harga satuan</label><input class="in" id="p-price" inputmode="numeric" value="${i.price}" oninput="paintRecipeCost()"></div></div>
     <div class="grid g3"><div class="field"><label class="lbl" for="p-pq">Isi pack (opsional)</label><input class="in" id="p-pq" inputmode="numeric" value="${i.packQty || ''}" placeholder="mis. 24"></div>
       <div class="field"><label class="lbl" for="p-pp">Harga pack</label><input class="in" id="p-pp" inputmode="numeric" value="${i.packPrice || ''}"></div>
       <div class="field"><label class="lbl" for="p-promo">Promo %</label><input class="in" id="p-promo" inputmode="numeric" value="${i.promo || ''}"></div></div>
-    <div class="grid g3"><div class="field"><label class="lbl" for="p-stock">Stok${id ? ' (ubah via restock/opname)' : ' awal'}</label><input class="in" id="p-stock" inputmode="numeric" value="${i.stock}" ${id ? 'disabled' : ''}></div>
+    <div class="grid g3"><div class="field"><label class="lbl" for="p-stock" id="p-stock-l">Stok${id ? ' (ubah via restock/opname)' : ' awal'}</label><input class="in" id="p-stock" inputmode="numeric" value="${i.stock}" ${id ? 'disabled' : ''}></div>
       <div class="field"><label class="lbl" for="p-min">Batas menipis</label><input class="in" id="p-min" inputmode="numeric" value="${i.min}"></div>
       <div class="field"><label class="lbl" for="p-bc">Barcode</label><input class="in" id="p-bc" value="${esc(i.barcode)}"></div></div>
-    <label class="row small"><input type="checkbox" id="p-fnb" ${i.fnb ? 'checked' : ''}> Item FnB (punya varian & dicetak di slip dapur)</label>`,
-    `${id ? `<button class="btn danger" style="margin-right:auto" onclick="delProduct('${id}')">Hapus</button>` : ''}<button class="btn" onclick="closeModal()">Batal</button><button class="btn primary" onclick="saveProduct('${id || ''}')">Simpan</button>`);
+    <label class="row small"><input type="checkbox" id="p-fnb" ${i.fnb ? 'checked' : ''}> Item FnB (punya varian & dicetak di slip dapur)</label>
+    ${rcp ? `<h3 class="mt2">Komposisi / resep</h3>
+    <p class="small muted" style="margin:4px 0 10px">Isi jika produk dibuat dari bahan baku. Stok produk lalu dihitung dari bahan, dan bahan berkurang setiap produk terjual. Kosongkan untuk barang jadi (stok sendiri).</p>
+    <div id="rcp"></div>` : ''}`,
+    `${id ? `<button class="btn danger" style="margin-right:auto" onclick="delProduct('${id}')">Hapus</button>` : ''}<button class="btn" onclick="closeModal()">Batal</button><button class="btn primary" onclick="saveProduct('${id || ''}')">Simpan</button>`, rcp);
+  UI.recipeFor = id || '';
+  if (rcp) paintRecipe();
+}
+function paintRecipe() {
+  const el = $('rcp'); if (!el) return;
+  const list = ings('store');
+  if (!list.length) { el.innerHTML = `<div class="note small">Belum ada bahan baku. Tambahkan dulu di menu <b>Bahan Baku</b>.</div>`; return; }
+  el.innerHTML = UI.recipe.map((r, k) => { const g = ingById(r.ingId); return `<div class="recipe-row">
+      <select class="in" onchange="UI.recipe[${k}].ingId=this.value;paintRecipe()" aria-label="Bahan">${list.map((x) => `<option value="${x.id}" ${x.id === r.ingId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+      <input class="in" inputmode="decimal" value="${r.qty ? fq(r.qty) : ''}" placeholder="Jumlah" aria-label="Jumlah per porsi" oninput="UI.recipe[${k}].qty=dec(this.value);paintRecipeCost()">
+      <span class="u">${esc(g ? g.unit : '')}</span>
+      <button class="btn ghost icon sm" style="width:30px" onclick="UI.recipe.splice(${k},1);paintRecipe()" aria-label="Hapus bahan">${ic('x', 15)}</button></div>`; }).join('')
+    + `<div class="row between mt"><button class="btn sm" onclick="UI.recipe.push({ingId:'${list[0].id}',qty:0});paintRecipe()">+ Bahan</button><span class="small" id="rcp-cost"></span></div>`;
+  paintRecipeCost();
+  const stk = $('p-stock'); if (stk) { const on = UI.recipe.length > 0; stk.disabled = on || !!UI.recipeFor; $('p-stock-l').textContent = on ? 'Stok (dari bahan baku)' : UI.recipeFor ? 'Stok (ubah via restock/opname)' : 'Stok awal'; if (on) stk.value = ''; stk.placeholder = on ? 'otomatis' : ''; }
+}
+function paintRecipeCost() {
+  const el = $('rcp-cost'); if (!el) return;
+  const valid = UI.recipe.filter((r) => r.qty > 0);
+  if (!valid.length) { el.innerHTML = ''; return; }
+  const hpp = recipeCost(valid), price = num($('p-price')?.value);
+  const portions = Math.max(0, Math.min(...valid.map((r) => { const g = ingById(r.ingId); return g ? Math.floor(g.stock / r.qty + 1e-9) : 0; })));
+  const m = price ? Math.round((price - hpp) / price * 100) : 0;
+  el.innerHTML = `HPP <b class="money">${rp(hpp)}</b>${price ? ` · margin <b style="color:${m < 30 ? 'var(--warn)' : 'var(--ok)'}">${m}%</b>` : ''} · cukup <b class="num">${portions}</b> porsi`;
 }
 function saveProduct(id) {
   const name = $('p-name').value.trim(); if (!name) { toast('Nama wajib', 'warn'); return; }
   const data = { name, cat: $('p-cat').value.trim() || 'Umum', price: num($('p-price').value), packQty: num($('p-pq').value), packPrice: num($('p-pp').value), promo: Math.min(90, num($('p-promo').value)), min: num($('p-min').value), barcode: $('p-bc').value.trim(), fnb: $('p-fnb').checked };
   if (data.packQty && !data.packPrice) { toast('Isi harga pack', 'warn'); return; }
   if (data.barcode && items().some((x) => x.barcode === data.barcode && x.id !== id)) { toast('Barcode sudah dipakai produk lain', 'warn'); return; }
-  if (id) { const it = itemById(id); const old = it.price; Object.assign(it, data); log('Ubah produk', `${name}${old !== data.price ? `: harga ${rp(old)} → ${rp(data.price)}` : ''}`); }
-  else { items().push({ id: uid(S.pkg[0] + 'i'), stock: num($('p-stock').value), ...data }); log('Tambah produk', name); }
+  if (S.pkg === 'store') {
+    if (UI.recipe.some((r) => !(r.qty > 0))) { toast('Isi jumlah setiap bahan (atau hapus barisnya)', 'warn'); return; }
+    const merged = {}; UI.recipe.forEach((r) => { merged[r.ingId] = (merged[r.ingId] || 0) + r.qty; });
+    data.recipe = Object.entries(merged).map(([ingId, qty]) => ({ ingId, qty }));
+  }
+  const rtxt = (r) => (r || []).map((x) => `${fq(x.qty)} ${ingById(x.ingId)?.unit || ''} ${ingById(x.ingId)?.name || ''}`.trim()).join(', ');
+  if (id) { const it = itemById(id); const old = it.price; const oldR = rtxt(it.recipe); Object.assign(it, data); const newR = rtxt(it.recipe);
+    log('Ubah produk', `${name}${old !== data.price ? `: harga ${rp(old)} → ${rp(data.price)}` : ''}${oldR !== newR ? ` · resep: ${newR || 'dihapus'}` : ''}`); }
+  else { items().push({ id: uid(S.pkg[0] + 'i'), stock: data.recipe && data.recipe.length ? 0 : num($('p-stock').value), ...data }); log('Tambah produk', name + (data.recipe && data.recipe.length ? ` · resep: ${rtxt(data.recipe)}` : '')); }
   save(); closeModal(); renderPage(); toast('Tersimpan', 'ok');
 }
 function delProduct(id) { const it = itemById(id); if (!confirm(`Hapus ${it.name}? Riwayat transaksi tetap tersimpan.`)) return; S.catalog[S.pkg] = items().filter((x) => x.id !== id); log('Hapus produk', it.name); save(); closeModal(); renderPage(); }
@@ -1362,33 +1517,77 @@ function addStation() {
 }
 
 /* =====================================================================
+   OWNER — INGREDIENTS & RECIPES (Store package)
+   ===================================================================== */
+function ingredientsPage() {
+  const list = ings(), withR = items().filter(hasRecipe);
+  const usedIn = (gid) => items().filter((i) => hasRecipe(i) && i.recipe.some((r) => r.ingId === gid));
+  return `<div class="note small mb">Bahan baku dipakai di resep produk. Saat produk berresep terjual, bahannya berkurang otomatis; stok produk dihitung dari bahan yang tersisa. Tambah stok bahan lewat <b>Stok & Opname</b>.</div>
+    <div class="row between wrap mb"><h2>Bahan baku (${list.length})</h2><button class="btn primary" onclick="editIngredient()">+ Bahan</button></div>
+    <div class="card flush scroll-x"><table class="t"><thead><tr><th>Bahan</th><th class="r">Stok</th><th class="r">Min.</th><th class="r">Harga / satuan</th><th>Dipakai di</th><th>Status</th><th></th></tr></thead><tbody>
+    ${list.length ? list.map((g) => { const u = usedIn(g.id); return `<tr><td><b>${esc(g.name)}</b></td><td class="r"><b class="num">${fq(g.stock)}</b> <span class="small muted">${esc(g.unit)}</span></td><td class="r num muted">${fq(g.min)}</td><td class="r money">${g.cost ? rp(g.cost) : '—'}</td><td class="small muted">${u.length ? esc(u.map((i) => i.name).join(', ')) : '—'}</td><td>${stockBadge(g)}</td><td class="r"><button class="btn sm" onclick="editIngredient('${g.id}')">Ubah</button></td></tr>`; }).join('') : '<tr><td colspan="7"><div class="empty">Belum ada bahan baku.</div></td></tr>'}
+    </tbody></table></div>
+    <div class="row between wrap mt2 mb"><h2>Produk berresep (${withR.length})</h2><span class="small muted">Ubah resep dari Produk & Harga → Ubah</span></div>
+    <div class="card flush scroll-x"><table class="t"><thead><tr><th>Produk</th><th>Komposisi per porsi</th><th class="r">Harga</th><th class="r">HPP</th><th class="r">Margin</th><th class="r">Bisa dibuat</th><th></th></tr></thead><tbody>
+    ${withR.length ? withR.map((i) => { const hpp = recipeCost(i.recipe), price = unitPrice(i), m = price ? Math.round((price - hpp) / price * 100) : 0; return `<tr><td><b>${esc(i.name)}</b></td><td class="small">${i.recipe.map((r) => { const g = ingById(r.ingId); return g ? `${fq(r.qty)} ${esc(g.unit)} ${esc(g.name)}` : '<span style="color:var(--danger)">bahan terhapus</span>'; }).join(' · ')}</td><td class="r money">${rp(price)}</td><td class="r money">${rp(hpp)}</td><td class="r"><b style="color:${m < 30 ? 'var(--warn)' : 'var(--ok)'}">${m}%</b></td><td class="r num">${stockOf(i)}</td><td class="r"><button class="btn sm" onclick="editProduct('${i.id}')">Ubah</button></td></tr>`; }).join('') : '<tr><td colspan="7"><div class="empty">Belum ada produk dengan resep.</div></td></tr>'}
+    </tbody></table></div>`;
+}
+function editIngredient(id) {
+  const g = id ? ingById(id) : { name: '', unit: 'gr', stock: 0, min: 0, cost: 0 };
+  modal(id ? 'Ubah bahan' : 'Bahan baru', `
+    <div class="field"><label class="lbl" for="g-name">Nama bahan</label><input class="in" id="g-name" value="${esc(g.name)}" placeholder="mis. Susu UHT" autofocus></div>
+    <div class="grid g2"><div class="field"><label class="lbl" for="g-unit">Satuan</label><input class="in" id="g-unit" list="unitlist" value="${esc(g.unit)}"><datalist id="unitlist">${['gr', 'kg', 'ml', 'L', 'pcs', 'porsi', 'butir', 'lembar', 'bks'].map((u) => `<option value="${u}">`).join('')}</datalist></div>
+      <div class="field"><label class="lbl" for="g-cost">Harga beli per satuan (Rp)</label><input class="in" id="g-cost" inputmode="decimal" value="${g.cost || ''}" placeholder="untuk hitung HPP"></div></div>
+    <div class="grid g2"><div class="field"><label class="lbl" for="g-stock">Stok${id ? ' (ubah via restock/opname)' : ' awal'}</label><input class="in" id="g-stock" inputmode="decimal" value="${fq(g.stock)}" ${id ? 'disabled' : ''}></div>
+      <div class="field"><label class="lbl" for="g-min">Batas menipis</label><input class="in" id="g-min" inputmode="decimal" value="${fq(g.min)}"></div></div>`,
+    `${id ? `<button class="btn danger" style="margin-right:auto" onclick="delIngredient('${id}')">Hapus</button>` : ''}<button class="btn" onclick="closeModal()">Batal</button><button class="btn primary" onclick="saveIngredient('${id || ''}')">Simpan</button>`);
+}
+function saveIngredient(id) {
+  const name = $('g-name').value.trim(), unit = $('g-unit').value.trim();
+  if (!name || !unit) { toast('Nama dan satuan wajib', 'warn'); return; }
+  if (ings().some((x) => x.name.toLowerCase() === name.toLowerCase() && x.id !== id)) { toast('Nama bahan sudah ada', 'warn'); return; }
+  const data = { name, unit, min: dec($('g-min').value), cost: dec($('g-cost').value) };
+  if (id) { Object.assign(ingById(id), data); log('Ubah bahan', name); }
+  else { ings().push({ id: uid('ing'), stock: dec($('g-stock').value), ...data }); log('Tambah bahan', `${name} (${unit})`); }
+  save(); closeModal(); renderPage(); toast('Tersimpan', 'ok');
+}
+function delIngredient(id) {
+  const g = ingById(id); const used = items().filter((i) => hasRecipe(i) && i.recipe.some((r) => r.ingId === id));
+  if (used.length) { toast(`Masih dipakai di resep: ${used.map((i) => i.name).join(', ')}`, 'warn'); return; }
+  if (!confirm(`Hapus bahan ${g.name}?`)) return;
+  S.ingredients[S.pkg] = ings().filter((x) => x.id !== id); log('Hapus bahan', g.name); save(); closeModal(); renderPage();
+}
+
+/* =====================================================================
    OWNER — STOCK & OPNAME
    ===================================================================== */
 function ownerStockPage() {
   const recent = S.restocks.filter((r) => r.pkg === S.pkg).slice(-6).reverse();
   return `<div class="grid g2" style="align-items:start">
     <div class="card"><h2>Restock barang masuk</h2><p class="small muted">Catat kiriman dari supplier. Stok bertambah langsung.</p>
-      <div class="field mt"><label class="lbl" for="rs-item">Produk</label><select class="in" id="rs-item">${items().slice().sort((a, b) => (a.stock - a.min) - (b.stock - b.min)).map((i) => `<option value="${i.id}">${esc(i.name)} — stok ${i.stock}${i.stock <= i.min ? ' (menipis)' : ''}</option>`).join('')}</select></div>
-      <div class="grid g3"><div class="field"><label class="lbl" for="rs-qty">Jumlah</label><input class="in" id="rs-qty" inputmode="numeric"></div><div class="field"><label class="lbl" for="rs-cost">Total harga beli</label><input class="in" id="rs-cost" inputmode="numeric" placeholder="opsional"></div><div class="field"><label class="lbl" for="rs-sup">Supplier</label><input class="in" id="rs-sup" placeholder="opsional"></div></div>
+      <div class="field mt"><label class="lbl" for="rs-item">Produk</label><select class="in" id="rs-item"><optgroup label="Produk">${items().filter((i) => !hasRecipe(i)).sort((a, b) => (a.stock - a.min) - (b.stock - b.min)).map((i) => `<option value="${i.id}">${esc(i.name)} — stok ${i.stock}${i.stock <= i.min ? ' (menipis)' : ''}</option>`).join('')}</optgroup>${ings().length ? `<optgroup label="Bahan baku">${ings().slice().sort((a, b) => (a.stock - a.min) - (b.stock - b.min)).map((g) => `<option value="${g.id}">${esc(g.name)} — ${fq(g.stock)} ${esc(g.unit)}${g.stock <= g.min ? ' (menipis)' : ''}</option>`).join('')}</optgroup>` : ''}</select></div>
+      <div class="grid g3"><div class="field"><label class="lbl" for="rs-qty">Jumlah (pcs / satuan bahan)</label><input class="in" id="rs-qty" inputmode="decimal"></div><div class="field"><label class="lbl" for="rs-cost">Total harga beli</label><input class="in" id="rs-cost" inputmode="numeric" placeholder="opsional"></div><div class="field"><label class="lbl" for="rs-sup">Supplier</label><input class="in" id="rs-sup" placeholder="opsional"></div></div>
       <button class="btn primary" onclick="doRestock()">Simpan restock</button>
       <h3 class="mt2">Restock terakhir</h3>${recent.length ? recent.map((r) => `<div class="row between small" style="padding:6px 0;border-bottom:1px dashed var(--border)"><span>${esc(r.name)} <b>+${r.qty}</b> <span class="muted">${esc(r.supplier || '')}</span></span><span class="muted">${dshort(r.at)}</span></div>`).join('') : '<p class="small muted">Belum ada.</p>'}
     </div>
     <div class="card flush"><div class="card-h" style="padding:16px 16px 0"><div><h2>Stock opname</h2><p class="small muted" style="margin:2px 0 0">Isi jumlah fisik hanya untuk item yang dihitung. Selisih tercatat.</p></div><button class="btn primary sm" onclick="saveOpname()">Simpan opname</button></div>
       <div class="scroll-x" style="max-height:560px;overflow-y:auto"><table class="t"><thead><tr><th>Produk</th><th class="r">Sistem</th><th class="r" style="width:110px">Fisik</th><th class="r">Selisih</th></tr></thead><tbody>
-      ${items().map((i) => `<tr><td>${esc(i.name)} ${i.stock <= i.min ? stockBadge(i) : ''}</td><td class="r num">${i.stock}</td><td class="r"><input class="in" data-op="${i.id}" inputmode="numeric" style="text-align:center" oninput="opDiff(this,${i.stock})"></td><td class="r num" data-opd="${i.id}">—</td></tr>`).join('')}
+      ${items().filter((i) => !hasRecipe(i)).map((i) => `<tr><td>${esc(i.name)} ${i.stock <= i.min ? stockBadge(i) : ''}</td><td class="r num">${i.stock}</td><td class="r"><input class="in" data-op="${i.id}" inputmode="numeric" style="text-align:center" oninput="opDiff(this,${i.stock})"></td><td class="r num" data-opd="${i.id}">—</td></tr>`).join('')}
+      ${ings().length ? `<tr><th colspan="4">Bahan baku</th></tr>` + ings().map((g) => `<tr><td>${esc(g.name)} <span class="small muted">(${esc(g.unit)})</span> ${g.stock <= g.min ? stockBadge(g) : ''}</td><td class="r num">${fq(g.stock)}</td><td class="r"><input class="in" data-op="${g.id}" inputmode="decimal" style="text-align:center" oninput="opDiff(this,${g.stock})"></td><td class="r num" data-opd="${g.id}">—</td></tr>`).join('') : ''}
       </tbody></table></div><div style="padding:12px 16px"><input class="in" id="op-note" placeholder="Catatan opname (mis. 2 Oreo rusak kemasan)"></div></div>
   </div>`;
 }
-function opDiff(el, sys) { const d = el.value === '' ? null : num(el.value) - sys; const c = document.querySelector(`[data-opd="${el.dataset.op}"]`); c.textContent = d === null ? '—' : (d > 0 ? '+' : '') + d; c.style.color = d ? 'var(--danger)' : d === 0 ? 'var(--ok)' : ''; }
+function opDiff(el, sys) { const d = el.value === '' ? null : Math.round((dec(el.value) - sys) * 1000) / 1000; const c = document.querySelector(`[data-opd="${el.dataset.op}"]`); c.textContent = d === null ? '—' : (d > 0 ? '+' : '') + fq(d); c.style.color = d ? 'var(--danger)' : d === 0 ? 'var(--ok)' : ''; }
 function doRestock() {
-  const it = itemById($('rs-item').value); const qty = num($('rs-qty').value); if (!qty) { toast('Isi jumlah', 'warn'); return; }
-  it.stock += qty; S.restocks.push({ id: uid('rs'), at: Date.now(), pkg: S.pkg, itemId: it.id, name: it.name, qty, supplier: $('rs-sup').value.trim(), cost: num($('rs-cost').value), by: 'Owner' });
-  log('Restock', `${it.name} +${qty}${$('rs-sup').value ? ' (' + $('rs-sup').value.trim() + ')' : ''}`); queue('restock', it.id); save(); renderPage(); toast(`${it.name} +${qty} · stok ${it.stock}`, 'ok');
+  const it = stockRef($('rs-item').value); const isIng = !!ingById(it.id); const qty = isIng ? dec($('rs-qty').value) : num($('rs-qty').value); if (!(qty > 0)) { toast('Isi jumlah', 'warn'); return; }
+  it.stock = Math.round((it.stock + qty) * 1000) / 1000; S.restocks.push({ id: uid('rs'), at: Date.now(), pkg: S.pkg, itemId: it.id, name: it.name, qty, supplier: $('rs-sup').value.trim(), cost: num($('rs-cost').value), by: 'Owner' });
+  const u = isIng ? ' ' + it.unit : '';
+  log('Restock', `${it.name} +${fq(qty)}${u}${$('rs-sup').value ? ' (' + $('rs-sup').value.trim() + ')' : ''}`); queue('restock', it.id); save(); renderPage(); toast(`${it.name} +${fq(qty)}${u} · stok ${fq(it.stock)}${u}`, 'ok');
 }
 function saveOpname() {
   const rows = [...document.querySelectorAll('[data-op]')].filter((i) => i.value !== ''); if (!rows.length) { toast('Belum ada jumlah fisik yang diisi', 'warn'); return; }
   const note = $('op-note').value.trim(); let changed = 0;
-  rows.forEach((i) => { const it = itemById(i.dataset.op); const phys = num(i.value); const diff = phys - it.stock; S.opnames.push({ id: uid('op'), at: Date.now(), pkg: S.pkg, itemId: it.id, name: it.name, system: it.stock, physical: phys, diff, note, by: 'Owner' }); if (diff) changed++; it.stock = phys; });
+  rows.forEach((i) => { const it = stockRef(i.dataset.op); const phys = ingById(it.id) ? dec(i.value) : num(i.value); const diff = Math.round((phys - it.stock) * 1000) / 1000; S.opnames.push({ id: uid('op'), at: Date.now(), pkg: S.pkg, itemId: it.id, name: it.name, system: it.stock, physical: phys, diff, note, by: 'Owner' }); if (diff) changed++; it.stock = phys; });
   log('Stock opname', `${rows.length} item dihitung, ${changed} selisih${note ? ' — ' + note : ''}`); queue('opname', ''); save(); renderPage(); toast(`Opname tersimpan: ${rows.length} item, ${changed} selisih`, changed ? 'warn' : 'ok');
 }
 
@@ -1409,7 +1608,7 @@ function decide(id, ok) {
   const r = S.requests.find((x) => x.id === id); const t = S.tx.find((x) => x.id === r.txId);
   if (ok && !confirm(`Setujui ${r.type.toLowerCase()} ${t.code} senilai ${rp(t.total)}? Stok item dikembalikan.`)) return;
   r.status = ok ? 'approved' : 'rejected'; r.decidedAt = Date.now();
-  if (ok) { t.status = 'voided'; t.lines.forEach((l) => { const it = l.itemId && itemById(l.itemId); if (it) it.stock += l.qty; }); }
+  if (ok) { t.status = 'voided'; moveStock(t.moves || needsOf(t.lines), 1); }
   else t.status = 'paid';
   log(ok ? `${r.type} disetujui` : `${r.type} ditolak`, `${t.code} · ${rp(t.total)} (diajukan ${r.by})`); queue('request', t.id); save(); render(); toast(ok ? 'Disetujui · stok dikembalikan' : 'Ditolak', ok ? 'ok' : '');
 }
@@ -1450,10 +1649,37 @@ function logsPage() {
     ${list.length ? list.map((l) => `<tr><td class="small num" style="white-space:nowrap">${dfull(l.at)}</td><td><b>${esc(l.who)}</b></td><td>${/void|stop|kurang|selisih|hapus/i.test(l.action) ? `<span class="badge warn">${esc(l.action)}</span>` : esc(l.action)}</td><td class="small">${esc(l.detail)}</td></tr>`).join('') : '<tr><td colspan="4" class="empty">Belum ada.</td></tr>'}
     </tbody></table></div>`;
 }
+const SWATCHES = [['#2563eb', 'Biru'], ['#0f766e', 'Teal'], ['#16a34a', 'Hijau'], ['#ca8a04', 'Kuning'], ['#ea580c', 'Oranye'], ['#dc2626', 'Merah'], ['#db2777', 'Pink'], ['#7c3aed', 'Ungu'], ['#6f4e37', 'Kopi'], ['#0f172a', 'Navy']];
 function settingsPage() {
+  const b = brand(), pk = S.pkg === 'store' ? 'Store' : 'Service';
+  if (!UI.bd || UI.bd.pkg !== S.pkg) UI.bd = { pkg: S.pkg, name: bizName(), ...b };
+  const d = UI.bd;
+  const f = (k, label, ph, ta) => `<div class="field"><label class="lbl" for="bf-${k}">${label}</label>${ta ? `<textarea class="in" id="bf-${k}" rows="2" placeholder="${ph}" oninput="bdSet('${k}',this.value)">${esc(d[k])}</textarea>` : `<input class="in" id="bf-${k}" placeholder="${ph}" value="${esc(d[k])}" oninput="bdSet('${k}',this.value)">`}</div>`;
   return `<div class="grid g2" style="align-items:start">
-    <div class="card"><h2>Usaha</h2><p class="small muted">Sedang melihat <b>${S.pkg === 'store' ? 'Store' : 'Service'} Package</b>. Ganti paket dari layar login (Keluar → pilih paket).</p>
-      <div class="field mt"><label class="lbl" for="bz">Nama usaha (${S.pkg === 'store' ? 'Store' : 'Service'})</label><div class="row"><input class="in" id="bz" value="${esc(bizName())}"><button class="btn" onclick="S.biz[S.pkg]=$('bz').value.trim()||S.biz[S.pkg];log('Ubah nama usaha',S.biz[S.pkg]);save();render()">Simpan</button></div></div>
+    <div class="card" style="grid-column:1/-1">
+      <div class="card-h" style="align-items:flex-start;flex-wrap:wrap"><div style="flex:1 1 260px"><h2>Brand · ${pk} Package</h2><p class="small muted" style="margin:2px 0 0">Warna, logo, dan info struk khusus paket ini. Paket lain punya brand sendiri (ganti paket dari layar login).</p></div>
+        <div class="row"><button class="btn" onclick="resetBrandDraft()">Kembalikan default</button><button class="btn primary" onclick="saveBrand()">Simpan brand</button></div></div>
+      <div class="grid g2" style="align-items:start;gap:20px">
+        <div>
+          ${f('name', 'Nama usaha', 'mis. Kopi Senja')}
+          <label class="lbl">Warna utama</label>
+          <div class="swatches" id="bsw"></div>
+          <div class="row mt" style="max-width:260px"><input type="color" class="colorin" id="bcol" value="${d.color || '#2a2a28'}" oninput="bdColor(this.value)" aria-label="Pilih warna"><input class="in" id="bhex" placeholder="#RRGGBB" value="${d.color || ''}" oninput="const c=normHex(this.value);if(c)bdColor(c,true)" aria-label="Kode warna hex"></div>
+          <div id="bwarn"></div>
+          <label class="lbl" style="margin-top:20px">Logo</label>
+          <div class="row"><div class="logobox" id="blogo"></div><div class="col" style="gap:6px"><div class="row"><label class="btn sm" for="bfile">Unggah logo</label><button class="btn ghost sm" id="blogo-del" onclick="UI.bd.logo='';paintBrandDraft()">Hapus</button></div><span class="small muted">PNG/JPG/SVG, otomatis diperkecil. Tampil di aplikasi & laporan, tidak dicetak di struk.</span></div></div>
+          <input type="file" id="bfile" accept="image/*" class="hidden" onchange="pickLogo(this)">
+          <h3 class="mt2 mb">Info di struk</h3>
+          ${f('address', 'Alamat', 'mis. Jl. Sudirman No. 1, Padang')}
+          <div class="grid g2">${f('phone', 'Telepon / WA', 'mis. 0812-xxxx-xxxx')}${f('social', 'Sosial media', 'mis. IG @kopisenja')}</div>
+          ${f('wifi', 'Password WiFi (opsional)', 'kosongkan jika tidak perlu')}
+          ${f('footer', 'Pesan penutup', 'mis. Terima kasih, sampai jumpa lagi!', true)}
+        </div>
+        <div>
+          <label class="lbl">Pratinjau aplikasi</label><div class="bprev" id="bprev"></div>
+          <label class="lbl" style="margin-top:20px">Pratinjau struk</label><div id="brcpt"></div>
+        </div>
+      </div>
     </div>
     <div class="card"><h2>Sinkron & cadangan</h2>
       <div class="row between mt"><span>Status koneksi</span><button class="btn sm" onclick="toggleOnline();renderPage()">${S.online ? 'Simulasikan offline' : 'Sambungkan lagi'}</button></div>
@@ -1461,8 +1687,66 @@ function settingsPage() {
       <div class="row between small"><span class="muted">Sinkron terakhir</span><span>${S.lastSync ? dfull(S.lastSync) : '—'}</span></div>
       <p class="small muted">Di mockup ini semua data tersimpan di browser (localStorage). Saat backend siap, antrean ini dikirim ke server; kasir tetap bisa jualan saat internet putus.</p>
       <div class="row wrap mt"><button class="btn" onclick="exportBackup()">Unduh cadangan (JSON)</button><button class="btn danger" onclick="if(confirm('Hapus semua data dan isi ulang data demo?')){localStorage.removeItem(KEY);location.reload()}">Reset data demo</button></div>
-      <h3 class="mt2">Tema</h3><div class="seg mt"><button class="${!S.theme ? 'on' : ''}" onclick="S.theme=null;save();render()">Ikuti sistem</button><button class="${S.theme === 'light' ? 'on' : ''}" onclick="S.theme='light';save();render()">Terang</button><button class="${S.theme === 'dark' ? 'on' : ''}" onclick="S.theme='dark';save();render()">Gelap</button></div>
-    </div></div>`;
+    </div>
+    <div class="card"><h2>Tema</h2><p class="small muted">Mode gelap memakai warna brand yang sama (dicerahkan otomatis jika perlu agar tetap terbaca).</p><div class="seg mt"><button class="${!S.theme ? 'on' : ''}" onclick="S.theme=null;save();render()">Ikuti sistem</button><button class="${S.theme === 'light' ? 'on' : ''}" onclick="S.theme='light';save();render()">Terang</button><button class="${S.theme === 'dark' ? 'on' : ''}" onclick="S.theme='dark';save();render()">Gelap</button></div></div>
+  </div>`;
+}
+function bdSet(k, v) { UI.bd[k] = v; if (k === 'name') paintBrandPreview(); else paintBrandReceipt(); }
+function bdColor(c, fromHex) { UI.bd.color = c; if (!fromHex && $('bhex')) $('bhex').value = c || ''; if ($('bcol') && c) $('bcol').value = c; paintBrandDraft(); }
+function paintBrandDraft() {
+  const d = UI.bd; if (!$('bsw')) return;
+  $('bsw').innerHTML = `<button class="swatch neutral ${!d.color ? 'on' : ''}" title="Netral (default)" aria-label="Netral" onclick="bdColor(null)"></button>` + SWATCHES.map(([c, n]) => `<button class="swatch ${d.color === c ? 'on' : ''}" style="background:${c}" title="${n}" aria-label="${n}" onclick="bdColor('${c}')"></button>`).join('');
+  const L = brandVars(d.color, false), D = brandVars(d.color, true); const w = [];
+  if (L.faint) w.push('Warna sangat terang: tombol utama bisa kurang terlihat di mode terang. Pertimbangkan versi yang lebih gelap.');
+  if (d.color && D.adjusted) w.push('Di mode gelap warna ini otomatis dicerahkan sedikit agar tetap kontras.');
+  if (d.color) w.push(`Teks di atas tombol otomatis ${L.text === '#ffffff' ? 'putih' : 'hitam'} agar terbaca.`);
+  $('bwarn').innerHTML = w.length ? `<div class="note small mt ${L.faint ? 'warn' : ''}">${w.join('<br>')}</div>` : '';
+  $('blogo').innerHTML = d.logo ? `<img src="${esc(d.logo)}" alt="Logo">` : `<span class="small faint">—</span>`;
+  $('blogo-del').disabled = !d.logo;
+  paintBrandPreview(); paintBrandReceipt();
+}
+function paintBrandPreview() {
+  const d = UI.bd, el = $('bprev'); if (!el) return;
+  const base = { light: { '--bg': '#f3f3f1', '--surface': '#ffffff', '--surface-3': '#ebebe8', '--border': '#e1e1dd', '--border-strong': '#cfcfca', '--text': '#1c1c1a', '--muted': '#6a6a65' },
+    dark: { '--bg': '#141413', '--surface': '#1d1d1c', '--surface-3': '#2c2c2a', '--border': '#30302e', '--border-strong': '#3e3e3b', '--text': '#ececea', '--muted': '#a2a29c' } };
+  el.innerHTML = ['light', 'dark'].map((m) => { const v = brandVars(d.color, m === 'dark');
+    const vars = { ...base[m], '--accent': v.accent, '--accent-text': v.text, '--accent-hover': v.hover, '--accent-soft': v.soft };
+    return `<div class="pane" style="${Object.entries(vars).map(([k, x]) => k + ':' + x).join(';')};color-scheme:${m}">
+      <span class="lab">${m === 'light' ? 'Terang' : 'Gelap'}</span>
+      <div class="row">${d.logo ? `<div class="logo img"><img src="${esc(d.logo)}" alt=""></div>` : `<div class="logo">${esc((d.name || '?').slice(0, 1))}</div>`}<b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(d.name || '—')}</b></div>
+      <div class="nav on">${ic('pos')}<span>Kasir</span></div>
+      <div class="row wrap"><span class="chip on">Kopi</span><span class="chip">Snack</span></div>
+      <div class="row"><button class="btn primary grow" tabindex="-1">Bayar Rp 18.000</button></div></div>`; }).join('');
+}
+function paintBrandReceipt() {
+  const el = $('brcpt'); if (!el) return; const d = UI.bd;
+  el.innerHTML = `<div class="receipt">${receiptHead(d.name || '—', d)}<div class="r"><span>Kopi Susu</span><span>18.000</span></div><hr><div class="r"><b>TOTAL</b><b>Rp 18.000</b></div>${receiptFoot(d)}</div>`;
+}
+function shrinkImg(img, max) {
+  const w = img.naturalWidth || max, h = img.naturalHeight || max, k = Math.min(1, max / Math.max(w, h));
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  const webp = c.toDataURL('image/webp', 0.85); return webp.startsWith('data:image/webp') ? webp : c.toDataURL('image/png');
+}
+function pickLogo(input) {
+  const file = input.files[0]; input.value = ''; if (!file) return;
+  if (!/^image\//.test(file.type)) { toast('File harus berupa gambar', 'warn'); return; }
+  if (file.size > 5e6) { toast('Gambar maksimal 5 MB', 'warn'); return; }
+  const url = URL.createObjectURL(file), img = new Image();
+  img.onload = () => { let out = shrinkImg(img, 256); if (out.length > 150000) out = shrinkImg(img, 160); URL.revokeObjectURL(url); UI.bd.logo = out; paintBrandDraft(); };
+  img.onerror = () => { URL.revokeObjectURL(url); toast('Gambar tidak bisa dibaca', 'danger'); };
+  img.src = url;
+}
+function resetBrandDraft() { UI.bd.color = null; UI.bd.logo = ''; if ($('bhex')) $('bhex').value = ''; paintBrandDraft(); toast('Warna & logo dikembalikan. Klik “Simpan brand” untuk menerapkan.'); }
+function saveBrand() {
+  const d = UI.bd;
+  if ($('bhex').value.trim() && !normHex($('bhex').value)) { toast('Kode warna tidak valid (contoh: #2563eb)', 'warn'); return; }
+  const prev = { b: { ...brand() }, name: bizName() };
+  S.biz[S.pkg] = d.name.trim() || S.biz[S.pkg];
+  S.brand[S.pkg] = { color: d.color || null, logo: d.logo || '', address: d.address.trim(), phone: d.phone.trim(), social: d.social.trim(), wifi: d.wifi.trim(), footer: d.footer.trim() };
+  log('Ubah brand', `${S.biz[S.pkg]} · warna ${d.color || 'netral'}${d.logo ? ' · logo' : ''}`);
+  if (!save()) { S.brand[S.pkg] = prev.b; S.biz[S.pkg] = prev.name; save(); return; }
+  UI.bd = null; render(); toast('Brand disimpan', 'ok');
 }
 function pickPkg(p) {
   if (S.pkg === p) return;
