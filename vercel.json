@@ -1,5 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "//": "DEMO ONLY. Vercel serves frontend/ as static files; there is no Node backend here, so the app falls back to the bundled demo data in the browser. Good for showing the design, not usable as a real till. See the Deploying section of README.md.",
+  "outputDirectory": "frontend",
   "cleanUrls": true,
   "trailingSlash": false,
   "rewrites": [

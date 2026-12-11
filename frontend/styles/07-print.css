@@ -1,0 +1,16 @@
+/* 07-print.css
+   58mm receipt + printed report */
+
+/* ---------- Receipt / print ---------- */
+.receipt{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;background:#fff;color:#111;padding:16px;border-radius:8px;border:1px solid var(--border);width:300px;margin:0 auto;line-height:1.5}
+.receipt .c{text-align:center;white-space:pre-line} .receipt hr{border:0;border-top:1px dashed #999;margin:6px 0}
+.receipt .r{display:flex;justify-content:space-between;gap:8px}
+#print-area{display:none}
+@media print{
+  body{background:#fff}
+  body > *:not(#print-area){display:none!important}
+  #print-area{display:block!important}
+  #print-area .receipt{border:0;width:58mm;padding:0}
+  #print-area .report{color:#000}
+}
+

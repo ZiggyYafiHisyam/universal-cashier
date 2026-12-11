@@ -1,0 +1,321 @@
+# Data model
+
+One document holds the shop. Open `backend/data/db.json` in a text editor and you are looking at all of it:
+
+```json
+{ "rev": 43, "savedAt": 1796979042102, "data": { "v": 1, "biz": {…}, "catalog": {…}, "tx": […], … } }
+```
+
+`rev` and `savedAt` are the file's own bookkeeping; `data` is the document described below. The same shape is what the frontend calls **`S`** and what `GET /api/state` returns as `state`.
+
+The authoritative version of this is [backend/src/db/schema.js](../backend/src/db/schema.js) — the comments there are the schema. This file is the prose version.
+
+---
+
+## Shared vs. per device
+
+Two cashiers in one shop share products and prices. They do **not** share "this screen is in dark mode".
+
+**Shared — in the database, synced to every till:**
+
+`v` · `biz` · `ownerPass` · `brand` · `staff` · `catalog` · `ingredients` · `stations` · `rates` · `happy` · `equip` · `sessions` · `tx` · `shifts` · `requests` · `restocks` · `opnames` · `logs` · `held` · `seq`
+
+**Per device — only in that browser's localStorage, never sent:**
+
+| Field | What |
+|---|---|
+| `pkg` | `store` or `service` — which package this screen is on |
+| `theme` | `null` (follow the system) · `light` · `dark` · `auto` (by schedule) |
+| `night` | `{ from: '18:00', to: '06:00' }` — when `auto` goes dark |
+| `density` | `comfy` or `ringkas` (compact, for small tablets) |
+| `showPics` | product photos on the POS tiles |
+| `session` | who is logged in on this screen |
+| `outbox` | work done offline, waiting to sync |
+| `offlineManual` | the forced-offline switch |
+| `lastSync` | when this screen last agreed with the server |
+
+The split is two arrays at the top of [frontend/js/06-sync.js](../frontend/js/06-sync.js): **`SERVER_KEYS`** and **`DEVICE_KEYS`**. Add a field to the wrong one and it will either sync when it should not, or fail to. `db/schema.js` `normalize()` strips the device keys again on the way in, so a buggy client cannot force one into the shop's data.
+
+---
+
+## Ids
+
+`prefix_random7` — `tx_k3f9a2b`, `sh_qiayagu`, `ing_kopi`. Generated on whichever side creates the record ([frontend/js/02-helpers.js](../frontend/js/02-helpers.js) `uid`, [backend/src/lib/ids.js](../backend/src/lib/ids.js) `uid`) and never reused. Products from the seed use readable ids (`si1`…`si23` for store, `ci1`… for service) and ingredients use `ing_<name>`.
+
+Ids are the merge key. Two tills that both create records offline will not collide, and a merge unions by id — which is why nothing generates sequential ids except transaction codes.
+
+---
+
+## Settings
+
+### `v`
+Schema version. `1`. `migrate()` (frontend) and `normalize()` (backend) bring older documents up to it.
+
+### `biz`
+`{ store: 'Kopi & Mart Demo', service: 'Arena PS & Biliar Demo' }` — the shop name per package, shown in the sidebar, on receipts and on the splash.
+
+### `ownerPass`
+The owner password, **plain text**. See the README's Security section.
+
+### `brand`
+`{ store: Brand, service: Brand }` — each package has its own look.
+
+```js
+{
+  color:     '#ea580c' | null,   // null = neutral palette from the stylesheet
+  color2:    '#06b6d4' | null,   // null = derived from `color`
+  style:     'classic' | 'ambient' | 'neon' | 'bold',
+  intensity: 60,                 // 0-100, how strong the style reads
+  anim:      true,               // drifting background light
+  font:      'modern' | 'rounded' | 'condensed' | 'serif' | 'mono',
+  celebrate: true,               // confetti on success
+  logo:      '',                 // base64 data URL, shrunk to <=256px WebP
+  address:   'Padang · Sumatera Barat',
+  phone:     '', social:  '', wifi: '',
+  footer:    'Terima kasih 🙏'
+}
+```
+
+`color` through `font` drive the whole surface; `address` through `footer` print on the 58mm receipt. One brand colour produces every CSS variable via `themeVars()` ([frontend/js/09-brand.js](../frontend/js/09-brand.js)), which also picks black or white button text for contrast. Status colours (ok / warn / danger) never change with the brand.
+
+The logo shows in the app and on printed reports, not on 58mm receipts — thermal printers make a mess of it.
+
+### `rates`
+`{ ps: { reguler: 12000, vip: 20000 }, billiard: { reguler: 35000, vip: 50000 } }` — Rupiah per hour. Overtime and open billing bill a quarter of this per started 15 minutes.
+
+### `happy`
+`{ on: true, start: '10:00', end: '15:00', pct: 20 }` — a percentage off the hourly rate. **Locked onto the session at its start**, so a session that began during happy hour keeps the discount after it ends.
+
+### `equip`
+`{ ps: { 'Stik': 2 }, billiard: { 'Stik biliar': 2, 'Set bola': 1, 'Kapur': 1 } }` — the checklist template offered when a session starts. The actual counts are copied onto the session as `equipOut`.
+
+### `seq`
+`{ '2026-12-11cashstore': 7 }` — per day, per method, per package counters behind the transaction codes. A merge keeps the **highest** value from either side, so two tills cannot mint the same code.
+
+---
+
+## Catalogue
+
+### `catalog` — `{ store: Product[], service: Product[] }`
+
+```js
+{
+  id:        'si1',
+  name:      'Kopi Susu Gula Aren',
+  cat:       'Kopi',              // free text; the POS tabs are the distinct values
+  price:     18000,
+  stock:     60,                  // IGNORED when `recipe` is set
+  min:       10,                  // low-stock threshold
+  fnb:       true,                // asks hot/iced, sugar, spiciness, notes
+  barcode:   '8992760221028',     // USB scanners type it then press Enter
+  packQty:   24,                  // 0 = no pack price
+  packPrice: 84000,               // the price for a whole packQty
+  promo:     10,                  // percent off, 0 = none
+  emoji:     '☕',
+  img:       'data:image/webp;…', // optional photo, shrunk to 200px
+  recipe:    [ { ingId: 'ing_kopi', qty: 18 } ]   // optional
+}
+```
+
+**`fnb: true`** is why tapping a coffee opens a modal instead of adding it straight to the cart.
+
+**Pack pricing**: at `qty >= packQty` you pay `floor(qty/packQty) * packPrice` plus the remainder at unit price. Aqua ×24 is Rp 84.000; ×25 is Rp 88.000.
+
+**`promo`** is applied to the unit price and rounded to Rp 100. It does not apply to `packPrice`.
+
+**`recipe` changes what `stock` means.** A product with a recipe has no stock of its own:
+
+```
+stockOf(product) = min over its ingredients of floor(ingredient.stock / qty_per_portion)
+```
+
+Selling it deducts the ingredients. `GET /api/products` reports this as **`sellableStock`** alongside `hpp` (cost of goods from the ingredient costs) and `margin`. The product editor shows all three.
+
+### `ingredients` — `{ store: Ingredient[], service: Ingredient[] }`
+
+```js
+{ id: 'ing_kopi', name: 'Biji kopi', unit: 'gr', stock: 2500, min: 500, cost: 250 }
+```
+
+`cost` is Rupiah **per unit**, which is what makes HPP and margin work. Deleting an ingredient a recipe uses is refused, naming the products.
+
+### `stations` — service package only
+
+```js
+{ id: 'ps2', name: 'PS 2', kind: 'ps' | 'billiard', tier: 'reguler' | 'vip', maint: false }
+```
+
+`tier` picks the row from `rates`. `maint: true` takes it off the floor. Status is never stored — it is computed from whether a session is on it and how much time is left (`free` · `active` · `soon` ≤10 min · `over` · `maint`).
+
+---
+
+## Operations
+
+### `tx` — every sale and rental bill
+
+```js
+{
+  id:     'tx_k3f9a2b',
+  code:   'CASH-111226-004',        // CASH|QRIS - DDMMYY - daily counter
+  at:     1796979042102,
+  pkg:    'store',
+  shiftId:'sh_qiayagu',
+  cashier:'Qori',
+  kind:   'sale' | 'rental',
+  lines: [ { itemId: 'si1',         // absent on a rental/manual line
+             name:  'Kopi Susu Gula Aren',
+             qty:   2,
+             price: 18000,          // unit price at the time of sale
+             total: 36000,          // after pack price and promo
+             mods:  'Hot, less sugar',
+             note:  '',
+             fnb:   true } ],
+  sub:    36000,                    // sum of line totals
+  disc:   0,                        // transaction-level discount, in Rupiah
+  total:  36000,
+  method: 'cash' | 'qris',
+  paid:   50000,                    // cash handed over; equals total for QRIS
+  status: 'paid' | 'void_pending' | 'voided',
+  synced: true,                     // has it reached the server
+  orderType: 'dinein' | 'takeaway' | '',
+  table:  '4',
+  station:'PS 2',                   // rentals
+  minutes: 120,                     // rentals
+  moves:  { ing_kopi: 36, ing_susu: 300, ing_cup: 2 }
+}
+```
+
+**`lines[].price` and `total` are frozen at the time of sale.** Changing a price later does not rewrite history, which is why an old receipt reprints correctly.
+
+**`moves` is the important one.** It is exactly what left the shelf, by stock id — ingredients for a recipe product, the product itself otherwise. Three things depend on it:
+
+1. an approved void returns precisely this, even if the recipe changed since;
+2. a conflict merge replays it onto another till's stock figures without double-counting;
+3. the low-stock toast after a sale knows what to check.
+
+**Voided transactions are excluded from every report** and from the expected-cash figure at shift close.
+
+### `shifts`
+
+```js
+{
+  id: 'sh_qiayagu', pkg: 'store', cashier: 'Qori',
+  openAt: …,  openCash: 300000,  denomsOpen: { '50000': 2, '20000': 5, … },
+  closeAt: … | null,              // null = still open
+  cashSales: 336000, qrisSales: 128000, txCount: 23,
+  expectedCash: 636000,           // openCash + cash sales
+  countedCash:  636000,           // what was physically counted
+  denomsClose:  { … },
+  variance: 0,                    // counted - expected
+  note: '',                       // REQUIRED when variance != 0
+  verified: false, verifiedAt: null
+}
+```
+
+`closeAt === null` is the definition of the open shift; there is at most one per package. The denomination maps are kept so a disputed count can be re-examined note by note.
+
+`expectedCash` is computed server-side from the shift's own transactions — a till cannot assert it.
+
+### `sessions` — rentals in progress
+
+```js
+{
+  id: 'ss_…', stationId: 'ps2',
+  mode: 'prepaid' | 'open',
+  hours: 2,                        // 0 for open billing
+  startAt: …,
+  ext: [ { min: 30, at: … } ],     // extensions
+  rate:  12000,                    // LOCKED at start
+  hhPct: 20,                       // LOCKED at start
+  customer: 'Dimas',
+  tab: [ { itemId: 'si3', name: 'Kopi Sachet', price: 6000, qty: 2 } ],
+  equipOut: { 'Stik': 2 },         // handed out
+  equipBack: { 'Stik': 2 },        // returned, set on stop
+  moves: [ { from: 'ps3', to: 'ps5', at: … } ],   // station moves
+  by: 'Mutya',
+  warned: { soon: true, over: false },            // so an alert fires once
+  stopAt: … , stopReason: 'Pelanggan pulang'      // set on stop
+}
+```
+
+A session is **deleted** once its bill is paid — the record of it is the resulting `tx`. So `sessions` is only ever "what is on the floor right now", which is why the floor view is cheap.
+
+`rate` and `hhPct` being copied here, not looked up, is what locks the price at the start. Moving a regular session to a VIP station does not reprice it.
+
+**Billing** (`sessionBill`, in both [frontend/js/16-floor.js](../frontend/js/16-floor.js) and [backend/src/routes/sessions.routes.js](../backend/src/routes/sessions.routes.js)):
+
+- prepaid: the booked time (`hours` + extensions) at the locked rate, plus overtime per **started** 15 minutes
+- open billing: per **started** 15 minutes from `startAt`
+- plus the tab at the prices recorded on it
+
+Note `tab` items were already deducted from stock when added, so the rental `tx` does not deduct them again.
+
+### `requests` — void and refund
+
+```js
+{ id: 'rq_…', txId: 'tx_…', type: 'Void' | 'Refund', reason: 'Salah input item',
+  by: 'Qori', at: …, status: 'pending' | 'approved' | 'rejected',
+  pkg: 'store', decidedBy: 'Owner', decidedAt: … }
+```
+
+A cashier creates it; **only the owner can decide it**. Approving returns the stock. A merge prefers a decided request over a pending one, so an owner's decision cannot be undone by a till that had not heard about it.
+
+### `restocks`
+
+```js
+{ id: 'rs_…', at: …, pkg: 'store', itemId: 'ing_kopi', name: 'Biji kopi',
+  qty: 1000, supplier: 'CV Tirta Sumbar', cost: 250000, by: 'Owner' }
+```
+
+`cost` is the total purchase price, not per unit — it is what was paid the supplier.
+
+### `opnames` — physical counts
+
+```js
+{ id: 'op_…', at: …, pkg: 'store', by: 'Owner', note: '',
+  items: [ { itemId: 'ing_kopi', name: 'Biji kopi',
+             system: 3464, counted: 3000, diff: -464 } ] }
+```
+
+The counted figure becomes the new stock **and** the difference is written down. Counting exists to surface the discrepancy, not to quietly erase it — so `system` is kept alongside `counted`.
+
+### `logs` — the audit trail
+
+```js
+{ id: 'lg_…', at: …, who: 'Owner', action: 'Void disetujui',
+  detail: 'QRIS-111226-003 · Rp 84.000 · stok dikembalikan', pkg: 'store' }
+```
+
+Newest first, capped at 600 entries on both sides. This is the owner's Activity Log screen. It is **not** the HTTP log — that one is in `backend/logs/*.log`; see the README.
+
+Appended from the frontend by `log()` and from the backend by `recordAudit()` (via `res.locals.audit`). Backend appends are deliberately `silent` with respect to `rev` — see [ARCHITECTURE.md](ARCHITECTURE.md) for why that matters.
+
+### `held` — parked orders
+
+```js
+{ id: 'hd_…', at: …, pkg: 'store', cart: [ … ], discount: { … }, table: '4', by: 'Qori' }
+```
+
+The POS "Hold" button, for the customer who wanders off to pick another drink. Shared, so another till can resume it.
+
+---
+
+## Reading the numbers
+
+Three conventions worth knowing before you touch the maths:
+
+**Money is integer Rupiah.** No cents, no floats. Prices derived from a percentage are rounded to Rp 100 (`r100`), because nobody hands over Rp 37 in change. The rounding happens at the unit price, then quantities multiply — so the line total is always a clean number.
+
+**Times are `Date.now()` milliseconds.** Stored raw, formatted at the edge. No timezone is recorded: the shop, the till and the server are in the same room.
+
+**Quantities can be fractional.** 18 grams of coffee, 150ml of milk. Stock arithmetic rounds to 3 decimals (`Math.round(x * 1000) / 1000`) to keep floating-point drift out of the figures, and comparisons use a `1e-9` epsilon so "exactly enough" does not read as "short".
+
+---
+
+## Starting empty, for a real shop
+
+The seed is 14 days of generated history, five live sessions, 23 store products with recipes — good for seeing the design, wrong for a real shop.
+
+In [backend/src/db/index.js](../backend/src/db/index.js) `init()`, swap `normalize(seedData())` for `normalize(EMPTY_SHAPE())`, delete `backend/data/db.json`, and restart. You get empty collections, sensible defaults for `rates`/`happy`/`equip`, and the default owner password — then add the shop's real products and staff through the owner screens, or `POST /api/products`.
+
+`EMPTY_SHAPE()` lives in [backend/src/db/seed.js](../backend/src/db/seed.js) and is also what fills in any collection missing from an older `db.json`.

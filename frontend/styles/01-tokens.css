@@ -1,0 +1,93 @@
+/* 01-tokens.css
+   Design tokens (light/dark palette) + form controls */
+
+/* ---------- Tokens: neutral palette, light + dark ---------- */
+:root{
+  color-scheme: light;
+  --bg:#f3f3f1; --surface:#ffffff; --surface-2:#f7f7f5; --surface-3:#ebebe8;
+  --border:#e1e1dd; --border-strong:#cfcfca;
+  --text:#1c1c1a; --muted:#6a6a65; --faint:#9a9a94;
+  --accent:#2a2a28; --accent-text:#fafaf8; --accent-hover:#40403d; --accent-soft:#ebebe8;
+  --ok:#23845a; --info:#2f6fc6; --warn:#b07806; --danger:#c43c33; --off:#8a8a84;
+  --series-1:#257de0; --series-2:#f47230;
+  --shadow:0 1px 2px rgba(0,0,0,.05), 0 4px 16px rgba(0,0,0,.05);
+  --radius:12px; --radius-sm:8px;
+  /* theme-style surfaces: classic defaults, overridden by applyBrand() for Ambient / Neon / Gradien */
+  --accent-2:var(--accent);
+  --font-body:ui-sans-serif,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif; --font-head:var(--font-body);
+  --card-bg:var(--surface); --card-border:var(--border); --card-shadow:none; --bf:none;
+  --side-bg:var(--surface); --side-fg:var(--text); --side-muted:var(--muted); --side-on-bg:var(--accent-soft); --side-on-fg:var(--text); --side-border:var(--border); --nav-on-shadow:none;
+  --top-bg:color-mix(in srgb,var(--bg) 85%,transparent);
+  --primary-bg:var(--accent); --primary-hover:var(--accent-hover); --primary-shadow:none;
+  --glow:0 0 0 transparent; --st-glow:0 0 0; --timer-shadow:none;
+  --title-fill:linear-gradient(var(--text),var(--text));
+  --amb-1:transparent; --amb-2:transparent; --amb-3:transparent; --amb-op:0; --grid-op:0; --grid-c:transparent; --amb-anim:running;
+}
+@media (prefers-color-scheme: dark){
+  :root:where(:not([data-theme="light"])){
+    color-scheme: dark;
+    --bg:#141413; --surface:#1d1d1c; --surface-2:#232322; --surface-3:#2c2c2a;
+    --border:#30302e; --border-strong:#3e3e3b;
+    --text:#ececea; --muted:#a2a29c; --faint:#72726d;
+    --accent:#e9e9e6; --accent-text:#161615; --accent-hover:#d4d4d0; --accent-soft:#2c2c2a;
+    --ok:#3dbb7e; --info:#5b95e6; --warn:#dba236; --danger:#ea6a60; --off:#7d7d78;
+    --series-1:#338ced; --series-2:#e76624;
+    --shadow:0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.25);
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --bg:#141413; --surface:#1d1d1c; --surface-2:#232322; --surface-3:#2c2c2a;
+  --border:#30302e; --border-strong:#3e3e3b;
+  --text:#ececea; --muted:#a2a29c; --faint:#72726d;
+  --accent:#e9e9e6; --accent-text:#161615; --accent-hover:#d4d4d0; --accent-soft:#2c2c2a;
+  --ok:#3dbb7e; --info:#5b95e6; --warn:#dba236; --danger:#ea6a60; --off:#7d7d78;
+  --series-1:#338ced; --series-2:#e76624;
+  --shadow:0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.25);
+}
+
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:14px/1.45 var(--font-body);-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+.num,.money{font-variant-numeric:tabular-nums}
+h1,h2,h3{margin:0;font-weight:650;letter-spacing:-.01em;font-family:var(--font-head)}
+.kpi .v,.st .timer,.bigtimer,.prod .nm,.brand b,.sum .total,.disp b,.disp-big{font-family:var(--font-head)}
+h1{font-size:20px} h2{font-size:16px} h3{font-size:14px}
+.muted{color:var(--muted)} .faint{color:var(--faint)} .small{font-size:12px}
+.row{display:flex;gap:8px;align-items:center} .wrap{flex-wrap:wrap} .grow{flex:1} .between{justify-content:space-between}
+.col{display:flex;flex-direction:column;gap:8px}
+.mt{margin-top:12px} .mt2{margin-top:20px} .mb{margin-bottom:12px}
+.hidden{display:none!important}
+
+/* ---------- Controls ---------- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;border-radius:var(--radius-sm);border:1px solid var(--border-strong);background:var(--surface);cursor:pointer;font-weight:550;white-space:nowrap;transition:background .12s,border-color .12s}
+.btn:hover{background:var(--surface-3)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{background:var(--primary-bg);color:var(--accent-text);border-color:transparent;box-shadow:var(--primary-shadow)}
+.btn.primary:hover{background:var(--primary-hover)}
+.btn.danger{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 40%,var(--border))}
+.btn.danger:hover{background:color-mix(in srgb,var(--danger) 10%,var(--surface))}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.ghost:hover{background:var(--surface-3)}
+.btn.sm{height:30px;padding:0 10px;font-size:13px}
+.btn.lg{height:46px;font-size:15px;padding:0 18px}
+.btn.block{width:100%}
+.btn.icon{width:36px;padding:0}
+input.in,select.in,textarea.in{height:36px;padding:0 10px;border-radius:var(--radius-sm);border:1px solid var(--border-strong);background:var(--surface);width:100%;outline:none}
+textarea.in{height:auto;min-height:64px;padding:8px 10px;resize:vertical}
+.in:focus{border-color:var(--text);box-shadow:0 0 0 3px color-mix(in srgb,var(--text) 12%,transparent)}
+label.lbl{display:block;font-size:12px;color:var(--muted);margin:0 0 4px;font-weight:550}
+.field{margin-bottom:12px}
+.seg{display:inline-flex;background:var(--surface-3);border-radius:var(--radius-sm);padding:3px;gap:2px}
+.seg button{border:0;background:transparent;height:30px;padding:0 12px;border-radius:6px;cursor:pointer;font-weight:550;color:var(--muted)}
+.seg button.on{background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
+.chip{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--border);background:var(--surface);cursor:pointer;font-weight:550;font-size:13px;white-space:nowrap}
+.chip.on{background:var(--primary-bg);color:var(--accent-text);border-color:transparent;box-shadow:var(--primary-shadow)}
+.badge{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:600;background:var(--surface-3);color:var(--muted);white-space:nowrap}
+.badge.ok{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok)}
+.badge.info{background:color-mix(in srgb,var(--info) 14%,transparent);color:var(--info)}
+.badge.warn{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
+.badge.danger{background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:currentColor}
+

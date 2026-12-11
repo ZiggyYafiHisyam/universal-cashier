@@ -1,0 +1,8 @@
+node_modules/
+backend/data/*.json
+backend/data/*.bak
+backend/logs/
+.env
+.env.local
+.DS_Store
+*.log

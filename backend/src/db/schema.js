@@ -1,0 +1,155 @@
+/* ====================================================================
+   db/schema.js — what every record looks like, and the guards that keep
+   junk out of the database.
+
+   There is no ORM here on purpose: the shape below IS the schema. Read
+   it top to bottom and you know the whole data model. docs/DATA-MODEL.md
+   is the same information in prose.
+   ==================================================================== */
+import { ApiError } from '../lib/errors.js';
+import { defaultBrand, seedIngredients, seedEmoji } from './seed.js';
+
+export const PACKAGES = ['store', 'service'];
+
+/* --------------------------------------------------------------------
+   THE DOCUMENT
+   --------------------------------------------------------------------
+   v           schema version (1)
+   biz         { store, service }            shop name per package
+   ownerPass   string                        owner password (plain — see README security note)
+   brand       { store: Brand, service: Brand }
+   staff       Staff[]
+   catalog     { store: Product[], service: Product[] }
+   ingredients { store: Ingredient[], service: Ingredient[] }
+   stations    Station[]                     service package only
+   rates       { ps: {reguler,vip}, billiard: {reguler,vip} }   Rp per hour
+   happy       { on, start:'HH:MM', end:'HH:MM', pct }          happy hour
+   equip       { ps: {item:qty}, billiard: {item:qty} }         checklist templates
+   sessions    Session[]                     running rentals
+   tx          Tx[]                          every sale / rental bill
+   shifts      Shift[]
+   requests    VoidRequest[]
+   restocks    Restock[]
+   opnames     Opname[]                      physical stock counts
+   logs        AuditEntry[]                  newest first, capped at 600
+   held        HeldOrder[]
+   seq         { 'YYYY-MM-DDcashstore': n }  per-day transaction counters
+
+   Device-only fields (theme, density, showPics, session, outbox, pkg,
+   night) are NOT stored here — they stay in each browser's localStorage.
+   See frontend/js/06-sync.js: SERVER_KEYS / DEVICE_KEYS.
+   -------------------------------------------------------------------- */
+
+/* Product
+   { id, name, cat, price, stock, min, fnb, barcode,
+     packQty, packPrice, promo, emoji, img?, recipe?: [{ingId, qty}] }
+   A product WITH a recipe has no stock of its own — its stock is how many
+   portions its ingredients allow (see services/stock.service.js). */
+export const PRODUCT_FIELDS = ['name', 'cat', 'price', 'stock', 'min', 'fnb', 'barcode',
+  'packQty', 'packPrice', 'promo', 'emoji', 'img', 'recipe'];
+
+/* Ingredient  { id, name, unit, stock, min, cost } — cost is Rp per unit */
+export const INGREDIENT_FIELDS = ['name', 'unit', 'stock', 'min', 'cost'];
+
+/* Staff  { id, name, pin, active } */
+export const STAFF_FIELDS = ['name', 'pin', 'active'];
+
+/* Station  { id, name, kind:'ps'|'billiard', tier:'reguler'|'vip', maint } */
+export const STATION_FIELDS = ['name', 'kind', 'tier', 'maint'];
+
+/* Tx
+   { id, code, at, pkg, shiftId, cashier, kind:'sale'|'rental',
+     lines: [{ itemId?, name, qty, price, total, mods, note, fnb }],
+     sub, disc, total, method:'cash'|'qris', paid,
+     status:'paid'|'void_pending'|'voided', synced,
+     orderType:'dinein'|'takeaway'|'', table, station, minutes,
+     moves: { stockRefId: qty }   what was deducted, so a void returns exactly that
+   } */
+
+/* Shift
+   { id, pkg, cashier, openAt, openCash, denomsOpen, closeAt,
+     cashSales, qrisSales, txCount, expectedCash, countedCash, denomsClose,
+     variance, note, verified, verifiedAt } */
+
+/* Session (a running rental)
+   { id, stationId, mode:'prepaid'|'open', hours, startAt,
+     ext: [{min, at}], rate, hhPct, customer,
+     tab: [{itemId, name, price, qty}], equipOut, moves, by,
+     warned: {soon,over}, stopAt?, stopReason? } */
+
+/* VoidRequest { id, txId, type:'Void'|'Refund', reason, by, at,
+                 status:'pending'|'approved'|'rejected', pkg, decidedBy?, decidedAt? } */
+
+/* Restock { id, at, pkg, itemId, name, qty, supplier, cost, by } */
+/* Opname  { id, at, pkg, by, items: [{itemId, name, system, counted, diff}] } */
+/* AuditEntry { id, at, who, action, detail, pkg } */
+
+/* --------------------------------------------------------------------
+   Guards
+   -------------------------------------------------------------------- */
+export function requirePackage(pkg) {
+  if (!PACKAGES.includes(pkg)) throw ApiError.badRequest(`pkg harus salah satu dari: ${PACKAGES.join(', ')}`);
+  return pkg;
+}
+
+/* Keep only known fields, coerce the numbers. Anything a client sends that
+   is not in `fields` is dropped rather than stored. */
+export function pick(body, fields) {
+  const out = {};
+  for (const f of fields) if (body[f] !== undefined) out[f] = body[f];
+  return out;
+}
+
+export function numberFields(obj, fields) {
+  for (const f of fields) {
+    if (obj[f] === undefined) continue;
+    const n = Number(obj[f]);
+    if (!Number.isFinite(n)) throw ApiError.badRequest(`${f} harus angka`);
+    obj[f] = n;
+  }
+  return obj;
+}
+
+export function requireFields(body, fields) {
+  const missing = fields.filter((f) => body[f] === undefined || body[f] === '' || body[f] === null);
+  if (missing.length) throw ApiError.badRequest('Field wajib belum diisi: ' + missing.join(', '), { missing });
+  return body;
+}
+
+/* --------------------------------------------------------------------
+   normalize(doc) — make an incoming or on-disk document safe to use.
+   Fills in collections that are missing, drops device-only keys that an
+   older client may still be pushing, and runs the same migration the
+   frontend does so both sides agree on defaults.
+   -------------------------------------------------------------------- */
+const DEVICE_ONLY = ['theme', 'density', 'showPics', 'session', 'outbox', 'online',
+  'offlineManual', 'lastSync', 'night', 'pkg'];
+
+const ARRAYS = ['staff', 'stations', 'sessions', 'tx', 'shifts', 'requests', 'logs', 'restocks', 'opnames', 'held'];
+
+export function normalize(doc) {
+  const s = { ...doc };
+  for (const k of DEVICE_ONLY) delete s[k];
+
+  s.v = 1;
+  for (const k of ARRAYS) if (!Array.isArray(s[k])) s[k] = [];
+  if (!s.seq || typeof s.seq !== 'object') s.seq = {};
+  if (!s.biz) s.biz = { store: 'Toko Saya', service: 'Venue Saya' };
+  if (!s.catalog) s.catalog = { store: [], service: [] };
+  for (const pk of PACKAGES) if (!Array.isArray(s.catalog[pk])) s.catalog[pk] = [];
+  if (!s.ingredients) s.ingredients = { store: [], service: [] };
+  for (const pk of PACKAGES) if (!Array.isArray(s.ingredients[pk])) s.ingredients[pk] = [];
+  if (!s.rates) s.rates = { ps: { reguler: 12000, vip: 20000 }, billiard: { reguler: 35000, vip: 50000 } };
+  if (!s.happy) s.happy = { on: false, start: '10:00', end: '15:00', pct: 20 };
+  if (!s.equip) s.equip = { ps: { 'Stik': 2 }, billiard: { 'Stik biliar': 2, 'Set bola': 1, 'Kapur': 1 } };
+  if (!s.ownerPass) s.ownerPass = 'owner123';
+
+  if (!s.brand) s.brand = defaultBrand();
+  for (const pk of PACKAGES) s.brand[pk] = { ...defaultBrand()[pk], ...(s.brand[pk] || {}) };
+
+  seedEmoji(s);
+  if (!s.ingredients.store.length) seedIngredients(s);
+
+  if (s.logs.length > 600) s.logs.length = 600;
+  return s;
+}
