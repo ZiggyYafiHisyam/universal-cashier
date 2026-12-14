@@ -31,7 +31,7 @@ function staffPage() {
       <table class="t"><thead><tr><th>Nama</th><th>PIN</th><th>Status</th><th class="r">Transaksi 30 hr</th><th></th></tr></thead><tbody>
       ${S.staff.map((s) => `<tr><td><b>${esc(s.name)}</b></td><td class="num muted">••••</td><td>${s.active ? '<span class="badge ok">Aktif</span>' : '<span class="badge">Nonaktif</span>'}</td><td class="r num">${S.tx.filter((t) => t.cashier === s.name && t.at > Date.now() - 30 * 86400000).length}</td><td class="r"><button class="btn sm" onclick="editStaff('${s.id}')">Ubah</button></td></tr>`).join('')}
       </tbody></table></div>
-    <div class="card"><h2>Akses peran</h2>
+    <div class="card">
       <table class="t mt small"><thead><tr><th>Fitur</th><th>Kasir</th><th>Owner</th></tr></thead><tbody>
       $<h3 class="mt2">Password Owner</h3><div class="row mt"><input class="in" id="np" type="password" placeholder="Password baru (min. 6)"><button class="btn" onclick="if($('np').value.length<6){toast('Minimal 6 karakter','warn');return}S.ownerPass=$('np').value;log('Ganti password owner');save();$('np').value='';toast('Password diganti','ok')">Ganti</button></div>
     </div></div>`;
