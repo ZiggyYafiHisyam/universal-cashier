@@ -74,36 +74,55 @@ function updOpen() { $('openTotal').textContent = rp(readDenoms('o').total); }
 function fillDemoCash() { const m = { 50000: 2, 20000: 5, 10000: 5, 5000: 4, 2000: 5, 1000: 10 }; DENOMS.forEach((d) => { $('o' + d).value = m[d] || ''; }); updOpen(); }
 /* ---------------- authentication ----------------
    The server checks the PIN / password and hands back a token
-   (POST /api/auth/cashier | /api/auth/owner). When the server is
-   unreachable the check falls back to the local copy of S.staff /
-   S.ownerPass, so a cashier is never locked out by a dead network. */
+   (POST /api/auth/cashier | /api/auth/owner), and when it cannot, the
+   check falls back to the local copy of S.staff / S.ownerPass.
+
+   Only an explicit 401 counts as "wrong credential". Anything else — the
+   network is down, the API answers 404 or 500, a proxy returns 502, or
+   API_BASE points somewhere wrong — falls back to the local check. A
+   cashier must never be locked out of the till because the API is broken;
+   that is the whole reason this app keeps its own copy of the data. */
+const authLocallyInstead = (e, where) => {
+  if (e instanceof ApiError && e.status === 401) return false;   // genuinely wrong
+  console.warn(`[uc] ${where}: server tidak bisa memverifikasi, memakai data lokal`, e);
+  return true;
+};
+
 async function authCashier(staffId, pin) {
+  const localCheck = () => {
+    const st = S.staff.find((x) => x.id === staffId && x.active);
+    return st && st.pin === pin ? { id: st.id, name: st.name } : null;
+  };
   try {
     const res = await api.loginCashier(staffId, pin);
     token.set(res.token);
     return res.staff;                                  // { id, name }
   } catch (e) {
-    if (e instanceof ApiOffline) {                     // offline fallback
-      const st = S.staff.find((x) => x.id === staffId && x.active);
-      return st && st.pin === pin ? { id: st.id, name: st.name } : null;
-    }
-    if (e instanceof ApiError && e.status === 401) return null;
-    throw e;
+    return authLocallyInstead(e, 'login kasir') ? localCheck() : null;
   }
 }
+
 async function authOwner(password) {
   try {
     const res = await api.loginOwner(password);
     token.set(res.token);
     return true;
   } catch (e) {
-    if (e instanceof ApiOffline) return password === S.ownerPass;
-    if (e instanceof ApiError && e.status === 401) return false;
-    throw e;
+    return authLocallyInstead(e, 'login owner') ? password === S.ownerPass : false;
   }
 }
 
+/* onclick handlers cannot await, so an unexpected throw would otherwise
+   surface as a dead button. Report it instead. */
+function loginFailed(e) {
+  console.error('[uc] login gagal', e);
+  toast('Tidak bisa masuk: ' + (e && e.message || e), 'danger');
+}
+
 async function openShift() {
+  try { await doOpenShift(); } catch (e) { loginFailed(e); }
+}
+async function doOpenShift() {
   const staffId = $('who').value;
   const ok = await authCashier(staffId, $('pin').value);
   if (!ok) { toast('PIN salah', 'danger'); return; }
@@ -115,12 +134,18 @@ async function openShift() {
   UI.page = null; render(); toast(`Shift dibuka · kas awal ${rp(total)}`, 'ok');
 }
 async function resumeShift() {
+  try { await doResumeShift(); } catch (e) { loginFailed(e); }
+}
+async function doResumeShift() {
   const sh = activeShift(); const st = S.staff.find((s) => s.name === sh.cashier);
   const ok = st && await authCashier(st.id, $('pin').value);
   if (!ok) { toast('PIN salah', 'danger'); return; }
   S.session = { role: 'cashier', name: ok.name, staffId: ok.id, shiftId: sh.id }; save(); UI.page = null; render();
 }
 async function ownerLogin() {
+  try { await doOwnerLogin(); } catch (e) { loginFailed(e); }
+}
+async function doOwnerLogin() {
   if (!await authOwner($('opass').value)) { toast('Password salah', 'danger'); return; }
   S.session = { role: 'owner', name: 'Owner' }; log('Masuk owner', '', 'Owner'); save(); UI.page = null; render();
 }

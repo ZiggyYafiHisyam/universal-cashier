@@ -141,7 +141,7 @@ console.log('\nFungsi yang dipakai tiap layar');
 const EXPECTED = {
   'persistensi & sinkron': ['save', 'bootState', 'pullState', 'queue', 'scheduleFlush', 'toggleOnline', 'paintSync', 'isOnline', 'syncPoll'],
   'backend': ['api', 'request', 'token', 'ApiError', 'ApiOffline'],
-  'login & shift': ['openShift', 'resumeShift', 'ownerLogin', 'lockScreen', 'logout', 'authCashier', 'authOwner', 'doClose'],
+  'login & shift': ['openShift', 'resumeShift', 'ownerLogin', 'lockScreen', 'logout', 'authCashier', 'authOwner', 'doClose', 'authLocallyInstead', 'loginFailed'],
   'POS': ['posPage', 'tapItem', 'addLine', 'checkout', 'holdCart', 'openSplit', 'applyDiscount', 'scanKey'],
   'pembayaran & struk': ['openPayment', 'confirmPayment', 'receiptHTML', 'showReceipt', 'printHTML'],
   'stasiun (paket servis)': ['floorPage', 'startSession', 'stopSess', 'extendSess', 'moveSess', 'sessionBill', 'finishSession', 'tabAdd'],

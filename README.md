@@ -288,11 +288,12 @@ To host the frontend separately (e.g. a tablet loading it from elsewhere), uncom
 
 ## Security — read before exposing this beyond the shop's WiFi
 
-This is built for a shop LAN. Three things are deliberately simple and are **not** safe on the open internet:
+This is built for a shop LAN. Four things are deliberately simple and are **not** safe on the open internet:
 
-1. **PINs and the owner password are stored in plain text** in the database, as the mockup did. The comparison is constant-time, and PINs never appear in any API response — but a leaked `db.json` leaks every credential. Hash them (bcrypt/argon2) before going public.
-2. **Tokens are signed, not encrypted, and cannot be revoked** before they expire. Change `AUTH_SECRET` from its default; that is what makes them forgeable otherwise.
-3. **`POST /api/state/reset` wipes the database** and is not owner-only, because the demo Reset button uses it. Add `requireOwner` to it for a real shop ([backend/src/routes/state.routes.js](backend/src/routes/state.routes.js)).
+1. **PINs and the owner password are stored in plain text** in the database, as the mockup did. The comparison is constant-time, and PINs never appear in any API response — but a leaked `db.json` leaks every credential. They are also in each till's `localStorage` snapshot, so anyone with devtools on a till can read them. Hash them (bcrypt/argon2) before going public, and note that doing so means reworking the offline fallback below, since a browser cannot verify a hash it is not given.
+2. **Login falls back to the local copy whenever the API cannot answer.** Only an explicit `401` counts as a wrong credential; a 404, 500, 502 or a dead network all fall through to checking `S.staff` / `S.ownerPass` in the browser. This is deliberate — a till that will not open because the API is down is worse than useless — and it is not a bypass, since the same PIN is still required. But it does mean an attacker who can break the API downgrades auth to the browser's cached copy.
+3. **Tokens are signed, not encrypted, and cannot be revoked** before they expire. Change `AUTH_SECRET` from its default; that is what makes them forgeable otherwise.
+4. **`POST /api/state/reset` wipes the database** and is not owner-only, because the demo Reset button uses it. Add `requireOwner` to it for a real shop ([backend/src/routes/state.routes.js](backend/src/routes/state.routes.js)).
 
 Also: `PUT /api/state` lets any logged-in till replace the whole document. That is what makes offline-first work, and it is fine when every till belongs to you. It is not a model to expose to the public.
 
