@@ -58,7 +58,7 @@ function renderLogin() {
           <div class="field"><label class="lbl" for="opass">Password</label><input class="in" id="opass" type="password" autofocus onkeydown="if(event.key==='Enter')ownerLogin()"></div>
           <button class="btn primary block lg" onclick="ownerLogin()">Masuk</button>
         </div>`}
-      <div class="note mt small">Demo: PIN Qori <b>1234</b> · Zeke <b>5678</b> · Mutya <b>9012</b> · Owner <b>owner123</b></div>
+      <div class="note mt small">Demo: PIN Zeke <b>1611</b> · Halip <b>6969</b> · Hilmi <b>6767</b> · Owner <b>Owner123</b></div>
     </div></div></div>`;
   const f = document.querySelector('[autofocus]'); if (f) f.focus();
 }
