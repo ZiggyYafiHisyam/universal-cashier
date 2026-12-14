@@ -33,9 +33,7 @@ function staffPage() {
       </tbody></table></div>
     <div class="card"><h2>Akses peran</h2>
       <table class="t mt small"><thead><tr><th>Fitur</th><th>Kasir</th><th>Owner</th></tr></thead><tbody>
-      ${[['Buat pesanan, timer, terima bayar, cetak struk', 1, 0], ['Tutup shift sendiri', 1, 0], ['Ajukan void / refund', 1, 0], ['Setujui void / refund', 0, 1], ['Ubah harga & tarif', 0, 1], ['Restock & stock opname', 0, 1], ['Verifikasi tutup shift', 0, 1], ['Laporan & ekspor', 0, 1], ['Kelola staf & log aktivitas', 0, 1]].map(([f, a, b]) => `<tr><td>${f}</td><td>${a ? '✓' : '—'}</td><td>${b ? '✓' : '—'}</td></tr>`).join('')}
-      </tbody></table>
-      <h3 class="mt2">Password Owner</h3><div class="row mt"><input class="in" id="np" type="password" placeholder="Password baru (min. 6)"><button class="btn" onclick="if($('np').value.length<6){toast('Minimal 6 karakter','warn');return}S.ownerPass=$('np').value;log('Ganti password owner');save();$('np').value='';toast('Password diganti','ok')">Ganti</button></div>
+      $<h3 class="mt2">Password Owner</h3><div class="row mt"><input class="in" id="np" type="password" placeholder="Password baru (min. 6)"><button class="btn" onclick="if($('np').value.length<6){toast('Minimal 6 karakter','warn');return}S.ownerPass=$('np').value;log('Ganti password owner');save();$('np').value='';toast('Password diganti','ok')">Ganti</button></div>
     </div></div>`;
 }
 function editStaff(id) {
