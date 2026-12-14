@@ -338,7 +338,19 @@ NODE_ENV=production AUTH_SECRET=something-long npm start
 
 Put it behind nginx or Caddy for TLS if it leaves the LAN, and read the Security section first. Back up `backend/data/db.json` — that file is the shop's books.
 
-`vercel.json` still deploys `frontend/` as a **demo only**: with no backend reachable, the app falls back to the bundled demo data in the browser, which is useful for showing the design and useless for a real shop.
+### Vercel — demo only
+
+`vercel.json` publishes `frontend/` as static files (`outputDirectory: "frontend"`, no build step, no framework). **There is no backend there**, so `/api/...` falls through to `index.html`, the frontend's response-shape check rejects that, and the app drops to the demo data bundled in the browser. Useful for showing the design; useless as a real till, and anything "saved" on it lives only in that visitor's browser.
+
+Two reasons not to put the backend on Vercel: the database is a file on disk, and serverless filesystems are ephemeral and per-instance — the shop's books would vanish between requests and disagree with each other.
+
+Note `vercel.json` is schema-validated and **rejects any key it does not define** — including a `"//"` comment, which fails the deployment before the build with a link to the project-configuration docs. Check changes against the schema before pushing:
+
+```bash
+curl -sL https://openapi.vercel.sh/vercel.json -o /tmp/vschema.json
+python -c "import json;from jsonschema import Draft4Validator as V; \
+  print(list(V(json.load(open('/tmp/vschema.json'))).iter_errors(json.load(open('vercel.json')))) or 'VALID')"
+```
 
 ## Further reading
 
