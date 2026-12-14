@@ -6,3 +6,6 @@ backend/logs/
 .env.local
 .DS_Store
 *.log
+backend/data/
+shots/
+.vercel

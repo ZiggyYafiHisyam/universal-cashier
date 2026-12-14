@@ -1,109 +1,195 @@
 /* ====================================================================
-   db/index.js — the TEMPORARY database.
+   db/index.js — the database, as the rest of the backend sees it.
 
-   What it is
-   ----------
-   The whole dataset lives in one plain JS object in memory. After every
-   write it is snapshotted to backend/data/db.json (debounced, written to
-   a .tmp file then renamed, so a crash mid-write cannot corrupt it).
-   Restarting the server keeps the data; deleting db.json starts fresh
-   from db/seed.js.
-
-   Why it is enough for now
-   ------------------------
-   One shop, a handful of tills, a few thousand transactions a month.
-   It needs no install, no migrations, and the data is a readable JSON
-   file you can open and edit by hand.
-
-   When to replace it
-   ------------------
-   Multiple branches, concurrent writers, or more data than fits in RAM.
-   Then rewrite THIS FILE ONLY against SQLite/Postgres, keeping the
-   collection API below. Nothing outside db/ knows how data is stored.
-
-   The API
+   Storage
    -------
-   db.data                    the raw object (read-only use, please)
-   db.rev                     revision counter, bumped on every write
-   db.read(fn)                 run fn(data) without touching rev
-   db.write(fn)                run fn(data), bump rev, schedule a flush
-   db.collection('tx')         -> { all, find, byId, insert, update, remove }
-   db.flush()                  force the snapshot now (used on shutdown)
-   db.reset()                  wipe and re-seed
+   DATABASE_URL set   -> Postgres (Neon in production)   stores/pg.js
+   not set            -> one JSON file, for local dev     stores/file.js
+
+   The working set
+   ---------------
+   Routes and services read and change ONE plain object, `db.data` (the
+   business document, see schema.js), synchronously. That keeps the
+   business rules simple. Around every request, middleware/dbSession.js:
+
+     before   db.ready()     make db.data current: on a cold start load it,
+                             otherwise fetch only what other server
+                             instances wrote since (one cheap query)
+     after    db.commit()    diff db.data against what was loaded and
+                             write only the rows that changed, in one
+                             transaction, bumping the global version
+     on error db.rollback()  put db.data back the way it was
+
+   So a handler never has to remember to save, and a request that fails
+   half-way leaves nothing behind.
+
+   Concurrency
+   -----------
+   Requests on one server instance run one at a time (dbSession.js).
+   Across instances (Vercel can run several) every row carries the
+   version it was written at: a commit that would overwrite a row another
+   instance changed after this one loaded it is refused (409), and the
+   till simply retries.
    ==================================================================== */
-import fs from 'node:fs';
-import path from 'node:path';
 import { config } from '../config.js';
 import { log } from '../lib/logger.js';
 import { uid } from '../lib/ids.js';
-import { seedData, EMPTY_SHAPE } from './seed.js';
+import { ApiError } from '../lib/errors.js';
 import { normalize } from './schema.js';
+import { emptyDoc, defaultBrand } from './defaults.js';
+import { ROW_COLLS, COLL, DOC_KEYS, LOG_CAP, getArr, setArr, ordOf, sortRows, rowKey, PACKAGES } from './collections.js';
 
-const FILE = config.db.file;
-const TMP = FILE + '.tmp';
+/* ---------------- the store ---------------- */
+let storeP = null;
+let store = null;
+let ConflictErrorClass = null;
+export function getStore() {
+  if (!storeP) {
+    storeP = (async () => {
+      const mod = config.db.url ? await import('./stores/pg.js') : await import('./stores/file.js');
+      ConflictErrorClass = mod.ConflictError;
+      const st = mod.createStore(config);
+      await st.init();
+      log.info('database siap', { store: st.kind, ...(st.kind === 'file' ? { file: config.db.file } : {}) });
+      store = st;
+      return st;
+    })().catch((e) => { storeP = null; throw e; });
+  }
+  return storeP;
+}
 
-let data = null;
-let rev = 0;
-let flushTimer = null;
-let writingTo = null;          // in-flight disk write, so flushes queue up
-let dirty = false;             // there are changes not yet on disk
+/* ---------------- the working set ---------------- */
+let data = null;              // the business document
+let version = 0;              // database version `data` reflects
+let dbId = null;              // changes when the database is wiped
+const rowVer = new Map();     // rowKey -> version the row was written at
+const docVer = new Map();     // doc key -> version
+const snap = new Map();       // rowKey -> JSON of the row as stored
+const ordSnap = new Map();    // rowKey -> its sort key
+const docSnap = new Map();    // doc key -> JSON as stored
+const collIds = new Map();    // coll -> Set(id) of rows held in memory
 
-/* ---------------- load / save ---------------- */
-function loadFromDisk() {
-  try {
-    if (!fs.existsSync(FILE)) return null;
-    const raw = fs.readFileSync(FILE, 'utf8');
-    if (!raw.trim()) return null;
-    const parsed = JSON.parse(raw);
-    log.info('database dimuat', { file: path.relative(config.db.file, FILE) || path.basename(FILE), rev: parsed.rev || 0 });
-    return parsed;
-  } catch (e) {
-    // Never silently throw away someone's shop data: keep a copy.
-    const bak = FILE + '.corrupt-' + Date.now() + '.bak';
-    try { fs.copyFileSync(FILE, bak); } catch (_) {}
-    log.error('db.json tidak bisa dibaca — memulai data baru', { error: e.message, backup: path.basename(bak) });
-    return null;
+const historySince = () => Date.now() - config.historyDays * 86400000;
+
+function normDoc(key, value) {
+  if (key === 'brand') {
+    const b = value && typeof value === 'object' ? value : {};
+    for (const pk of PACKAGES) b[pk] = { ...defaultBrand()[pk], ...(b[pk] || {}) };
+    return b;
+  }
+  if (value === null || value === undefined) return emptyDoc()[key];
+  return value;
+}
+
+function clearMaps() {
+  rowVer.clear(); docVer.clear(); snap.clear(); ordSnap.clear(); docSnap.clear(); collIds.clear();
+}
+
+function remember(coll, id, rec, ord, ver) {
+  const k = rowKey(coll, id);
+  snap.set(k, JSON.stringify(rec));
+  ordSnap.set(k, ord);
+  if (ver !== undefined) rowVer.set(k, ver);
+  if (!collIds.has(coll)) collIds.set(coll, new Set());
+  collIds.get(coll).add(id);
+}
+function forget(coll, id) {
+  const k = rowKey(coll, id);
+  snap.delete(k); ordSnap.delete(k); rowVer.delete(k);
+  collIds.get(coll)?.delete(id);
+}
+
+async function fullLoad(st) {
+  const res = await st.load({ sinceMs: historySince(), logCap: LOG_CAP });
+  clearMaps();
+  const doc = emptyDoc();
+  for (const k of DOC_KEYS) {
+    if (res.docs[k]) { doc[k] = normDoc(k, res.docs[k].value); docVer.set(k, res.docs[k].ver); }
+  }
+  for (const c of ROW_COLLS) {
+    const rows = sortRows(c, (res.rows[c.name] || []).slice());
+    setArr(doc, c, rows.map((r) => r.data));
+    for (const r of rows) remember(c.name, r.id, r.data, r.ord, r.ver);
+  }
+  data = normalize(doc);
+  for (const k of DOC_KEYS) docSnap.set(k, JSON.stringify(data[k] ?? null));
+  version = res.version;
+  dbId = res.dbId;
+  log.debug('working set dimuat', { version, rows: snap.size });
+}
+
+/* Fold another instance's writes (or a till's pull) into the working set. */
+function applyChanges(ch) {
+  for (const [k, d] of Object.entries(ch.docs || {})) {
+    if (!DOC_KEYS.includes(k)) continue;
+    data[k] = normDoc(k, d.value);
+    docSnap.set(k, JSON.stringify(data[k] ?? null));
+    docVer.set(k, d.ver);
+  }
+  const touched = new Set([...Object.keys(ch.rows || {}), ...Object.keys(ch.removed || {})]);
+  for (const name of touched) {
+    const c = COLL[name];
+    if (!c) continue;
+    const byId = new Map();
+    getArr(data, c).forEach((rec, i) => { if (rec && rec.id != null) byId.set(rec.id, { ord: ordSnap.get(rowKey(name, rec.id)) ?? ordOf(c, rec, i), data: rec }); });
+    for (const id of (ch.removed || {})[name] || []) { byId.delete(id); forget(name, id); }
+    for (const r of (ch.rows || {})[name] || []) {
+      byId.set(r.id, { ord: r.ord, data: r.data });
+      remember(name, r.id, r.data, r.ord, r.ver);
+    }
+    let rows = sortRows(c, [...byId.values()]);
+    if (c.window === 'logs' && rows.length > LOG_CAP) {
+      for (const r of rows.slice(LOG_CAP)) forget(name, r.data.id);
+      rows = rows.slice(0, LOG_CAP);
+    }
+    setArr(data, c, rows.map((r) => r.data));
+  }
+  version = Math.max(version, ch.version);
+}
+
+/* ---------------- diff, commit, rollback ---------------- */
+function diff() {
+  const upserts = [], removes = [], docs = [];
+  for (const c of ROW_COLLS) {
+    const seen = new Set();
+    const arr = getArr(data, c);
+    for (let i = 0; i < arr.length; i++) {
+      const rec = arr[i];
+      if (!rec || typeof rec !== 'object' || rec.id === undefined || rec.id === null || rec.id === '') continue;
+      const id = String(rec.id);
+      if (seen.has(id)) continue;                // a duplicate id in the array: first one wins
+      seen.add(id);
+      const k = rowKey(c.name, id);
+      const json = JSON.stringify(rec);
+      const ord = ordOf(c, rec, i);
+      if (snap.get(k) !== json || ordSnap.get(k) !== ord) upserts.push({ coll: c.name, id, ord, json, rec });
+    }
+    if (!c.appendOnly) {
+      for (const id of collIds.get(c.name) || []) if (!seen.has(id)) removes.push({ coll: c.name, id });
+    }
+  }
+  for (const k of DOC_KEYS) {
+    const json = JSON.stringify(data[k] ?? null);
+    if (docSnap.get(k) !== json) docs.push({ key: k, value: data[k], json });
+  }
+  return { upserts, removes, docs };
+}
+
+function rebuildFromSnapshot() {
+  for (const c of ROW_COLLS) {
+    const rows = [...(collIds.get(c.name) || [])].map((id) => {
+      const k = rowKey(c.name, id);
+      return { ord: ordSnap.get(k), data: JSON.parse(snap.get(k)) };
+    });
+    setArr(data, c, sortRows(c, rows).map((r) => r.data));
+  }
+  for (const k of DOC_KEYS) {
+    const j = docSnap.get(k);
+    data[k] = j === undefined ? emptyDoc()[k] : normDoc(k, JSON.parse(j));
   }
 }
 
-function writeToDisk() {
-  dirty = false;
-  const payload = JSON.stringify({ rev, savedAt: Date.now(), data }, null, 2);
-  writingTo = (writingTo || Promise.resolve())
-    .then(() => fs.promises.mkdir(path.dirname(FILE), { recursive: true }))
-    .then(() => fs.promises.writeFile(TMP, payload, 'utf8'))
-    .then(() => fs.promises.rename(TMP, FILE))      // atomic on the same volume
-    .then(() => log.debug('snapshot db tersimpan', { rev, bytes: payload.length }))
-    .catch((e) => log.error('gagal menulis db.json', { error: e.message }));
-  return writingTo;
-}
-
-function scheduleFlush() {
-  clearTimeout(flushTimer);
-  flushTimer = setTimeout(() => writeToDisk(), config.db.flushMs);
-}
-
-/* ---------------- init ---------------- */
-function init() {
-  const onDisk = loadFromDisk();
-  if (onDisk && onDisk.data) {
-    // normalize() fills in anything an older file is missing and drops the
-    // per-device keys (theme, session, outbox...) that belong in the browser
-    data = normalize({ ...EMPTY_SHAPE(), ...onDisk.data });
-    rev = onDisk.rev || 0;
-  } else {
-    data = normalize(seedData());
-    rev = 1;
-    log.info('database baru dibuat dari seed demo', { file: FILE });
-    writeToDisk();
-  }
-}
-init();
-
-/* ---------------- collections ----------------
-   A "collection" is just an array on data. This wrapper gives it the
-   find/insert/update/remove shape a real driver would have, so routes
-   read the same whether the store is JSON or SQL. */
+/* ---------------- collections (the API routes use) ---------------- */
 function collection(name) {
   const arr = () => {
     if (!Array.isArray(data[name])) data[name] = [];
@@ -116,23 +202,22 @@ function collection(name) {
     find: (pred) => arr().filter(pred),
     findOne: (pred) => arr().find(pred) || null,
     byId: (id) => arr().find((r) => r.id === id) || null,
-
     insert(doc) {
       const row = { id: doc.id || uid(name.slice(0, 2)), ...doc };
-      db.write(() => { arr().push(row); });
+      arr().push(row);
       return row;
     },
     /* update(id, patch) or update(id, row => { ... }) */
     update(id, patch) {
       const row = arr().find((r) => r.id === id);
       if (!row) return null;
-      db.write(() => { typeof patch === 'function' ? patch(row) : Object.assign(row, patch); });
+      typeof patch === 'function' ? patch(row) : Object.assign(row, patch);
       return row;
     },
     remove(id) {
       const i = arr().findIndex((r) => r.id === id);
       if (i < 0) return false;
-      db.write(() => { arr().splice(i, 1); });
+      arr().splice(i, 1);
       return true;
     },
     /* newest first, sliced — what most list endpoints want */
@@ -142,40 +227,112 @@ function collection(name) {
     },
   };
 }
-
 const collections = new Map();
 
+/* ---------------- the public object ---------------- */
 export const db = {
-  get data() { return data; },
-  get rev() { return rev; },
+  get data() {
+    if (!data) throw new Error('db.data dipakai sebelum db.ready()');
+    return data;
+  },
+  get version() { return version; },
+  get dbId() { return dbId; },
+  get loaded() { return !!data; },
+  get storeKind() { return store ? store.kind : (config.db.url ? 'postgres' : 'file'); },
 
-  read: (fn) => fn(data),
+  /* version a row / doc key was last written at (0 = never) */
+  rowVersion: (coll, id) => rowVer.get(rowKey(coll, id)) || 0,
+  docVersion: (key) => docVer.get(key) || 0,
 
-  /* write(fn)                 a change clients must notice -> bumps rev
-     write(fn, { silent: true }) an append clients need not re-pull for
-
-     rev is the optimistic-concurrency token for PUT /api/state: a till
-     sends the rev it last saw and is refused if the server has moved on.
-     So anything that bumps rev invalidates every till's token. The audit
-     log is appended on nearly every request (middleware/auditLog.js), and
-     bumping rev for it would leave the tills permanently stale and stuck
-     retrying. Audit entries are append-only and arrive with the next real
-     change, so they are written silently. */
-  write(fn, { silent = false } = {}) {
-    const out = fn(data);
-    if (!silent) rev += 1;
-    dirty = true;
-    scheduleFlush();
-    return out;
+  /* Make db.data current. Called at the start of every API request. */
+  async ready() {
+    const st = await getStore();
+    if (!data) return fullLoad(st);
+    const m = await st.meta();
+    if (m.dbId !== dbId) { log.warn('database diganti/dikosongkan — memuat ulang'); return fullLoad(st); }
+    if (m.version > version) {
+      const ch = await st.changes(version);
+      if (ch.tooOld || ch.dbId !== dbId) return fullLoad(st);
+      applyChanges(ch);
+    }
   },
 
-  /* replace the whole business document in one go — what PUT /api/state does */
-  replace(next) {
-    data = next;
-    rev += 1;
-    dirty = true;
-    scheduleFlush();
-    return rev;
+  read: (fn) => fn(data),
+  /* kept for the route code: changes are picked up by commit() anyway */
+  write: (fn) => fn(data),
+
+  hasChanges() {
+    if (!data) return false;
+    const d = diff();
+    return !!(d.upserts.length || d.removes.length || d.docs.length);
+  },
+
+  /* Write everything that changed since the last commit. Returns the new
+     version (or the current one when there was nothing to write). */
+  async commit() {
+    if (!data) return version;
+    const st = await getStore();
+    const d = diff();
+    if (!d.upserts.length && !d.removes.length && !d.docs.length) return version;
+    const base = version;
+    // the activity log and receipt counters only ever grow: never a conflict
+    const docs = d.docs.map((x) => ({ key: x.key, value: x.value, guard: x.key !== 'seq', merge: x.key === 'seq' ? 'max' : null }));
+    let res;
+    try {
+      res = await st.commit({
+        base,
+        upserts: d.upserts.map((u) => ({ coll: u.coll, id: u.id, ord: u.ord, json: u.json, guard: u.coll !== 'logs' })),
+        removes: d.removes.map((r) => ({ ...r, guard: true })),
+        docs,
+      });
+    } catch (e) {
+      rebuildFromSnapshot();
+      if (ConflictErrorClass && e instanceof ConflictErrorClass) {
+        log.warn('konflik tulis antar instance server', { conflicts: e.conflicts.length });
+        throw ApiError.conflict('Data baru saja diubah di perangkat lain — coba lagi', { retry: true });
+      }
+      throw e;
+    }
+    for (const u of d.upserts) remember(u.coll, u.id, u.rec, u.ord, res.version);
+    for (const r of d.removes) forget(r.coll, r.id);
+    for (const x of docs) {
+      if (x.merge === 'max') data[x.key] = normDoc(x.key, x.stored ?? data[x.key]);
+      docSnap.set(x.key, JSON.stringify(data[x.key] ?? null));
+      docVer.set(x.key, res.version);
+    }
+    // another instance wrote in between: keep our base so the next ready()
+    // also fetches their rows (ours come back unchanged, harmlessly)
+    if (!res.behind) version = res.version;
+    return res.version;
+  },
+
+  /* Undo everything since the last commit. */
+  rollback() {
+    if (data) rebuildFromSnapshot();
+  },
+
+  /* What a till needs to catch up from version `since`. Read straight from
+     the store, so it is complete even for rows outside the working set. */
+  async changesSince(since) {
+    const st = await getStore();
+    return st.changes(since);
+  },
+
+  /* Cold start: delete every record. Only scripts/db.js calls this. */
+  async wipe() {
+    const st = await getStore();
+    await st.wipe();
+    data = null;
+    clearMaps();
+  },
+
+  async appendServerLogs(entries) {
+    const st = await getStore();
+    return st.appendLogs(entries, config.log.keepDays);
+  },
+  async readServerLogs(opts) {
+    const st = await getStore();
+    return st.readLogs(opts);
   },
 
   collection(name) {
@@ -183,19 +340,9 @@ export const db = {
     return collections.get(name);
   },
 
-  async flush() {
-    clearTimeout(flushTimer);
-    await writeToDisk();
-    await writingTo;
-  },
-
-  reset() {
-    data = normalize(seedData());
-    rev += 1;
-    dirty = true;
-    log.warn('database direset ke data demo');
-    scheduleFlush();
-    return rev;
+  async close() {
+    if (store) await store.close();
+    store = null; storeP = null; data = null; clearMaps();
   },
 };
 

@@ -1,8 +1,8 @@
 # API reference
 
-Base URL `http://localhost:4000/api` (the port from `.env`). `GET /api` returns this list at runtime.
+Base URL: `/api` on the same origin as the app (Vercel: `https://<your-project>.vercel.app/api`, local: `http://localhost:4000/api`). `GET /api` lists the routes at runtime.
 
-Everything is JSON. Auth is `Authorization: Bearer <token>` from one of the login endpoints.
+Everything is JSON. Except for `health`, `public`, `setup` and the two logins, **every route needs** `Authorization: Bearer <token>`.
 
 **Errors** always look like this:
 
@@ -13,87 +13,93 @@ Everything is JSON. Auth is `Authorization: Bearer <token>` from one of the logi
 | Status | Means |
 |---|---|
 | 400 | bad or missing input — `error` is safe to show the user |
-| 401 | no token, or it expired |
+| 401 | no token, it expired, or it was revoked (PIN / password changed, cashier deactivated, database replaced) |
 | 403 | logged in, but not allowed (almost always: needs the owner) |
 | 404 | no such record or route |
-| 409 | conflicts with the current state (stale revision, shift already closed, stock short) |
-| 500 | a bug — `error` is generic, the stack is in the server log under the same `reqId` |
+| 409 | conflicts with the current state (row changed on another device, shift already closed, stock short, already set up) |
+| 429 | too many wrong PINs / passwords (locked for a few minutes) or too many requests from one IP |
+| 503 | the server is not configured (`AUTH_SECRET`, `DATABASE_URL`, `SETUP_CODE`) — see `GET /api/health` |
+| 500 | a bug — `error` is generic, the details are in the server log under the same `reqId` |
 
-`reqId` matches the `X-Request-Id` response header and the `reqId` field in `backend/logs/app-*.log`, so a report of "it failed at 14:02" can be traced to one request.
+`reqId` matches the `X-Request-Id` response header and the `req_id` column of the server log (`GET /api/logs/server`, table `uc_server_log`).
+
+---
+
+## Before login
+
+### `GET /api/public`
+No auth. What the login screen needs, nothing secret:
+```json
+→ { "dbId": "7f1c…", "version": 42, "setup": true, "needsCode": false,
+    "biz": { "store": "Kopi Senja", "service": "Arena Senja" },
+    "brand": { "store": { … no qris … }, "service": { … } },
+    "staff": [ { "id": "c_…", "name": "Qori", "active": true, "hasPin": true } ],
+    "openShifts": [ { "id": "sh_…", "pkg": "store", "cashier": "Qori", "openAt": … } ],
+    "historyDays": 62, "serverTime": … }
+```
+`dbId` changes when the database is wiped (`npm run db:reset`); the app then drops its local copy.
+
+### `POST /api/setup`
+First run only. `{ "code": "<SETUP_CODE>", "password": "min 8 chars", "biz": { "store": "…", "service": "…" } }` → **201** `{ token }` (an owner token). **409** once a shop exists, **401** wrong code, **503** when production has no `SETUP_CODE`. `code` is required in production and whenever `SETUP_CODE` is set.
 
 ---
 
 ## Auth
 
+PINs and the owner password are stored as scrypt hashes. Tokens are HMAC-signed with `AUTH_SECRET`, last `TOKEN_TTL_HOURS`, and are checked against the database on **every** request, so changing a PIN / the password or deactivating a cashier signs that person's devices out immediately.
+
+After `AUTH_MAX_FAILS` (5) wrong attempts the account is locked for `AUTH_LOCK_MINUTES` (5), doubling each time up to an hour → **429**.
+
 ### `POST /api/auth/cashier`
-```json
-{ "staffId": "c1", "pin": "1234" }
-→ { "token": "eyJ…", "staff": { "id": "c1", "name": "Qori" } }
-```
-401 for a wrong PIN or an inactive cashier. The token carries `{ role: 'cashier', name, staffId }` and lasts `TOKEN_TTL_HOURS` (default 14 — roughly one long shift).
+`{ "staffId": "c_…", "pin": "1234" }` → `{ token, staff: { id, name } }`
 
 ### `POST /api/auth/owner`
-```json
-{ "password": "owner123" }
-→ { "token": "eyJ…" }
-```
+`{ "password": "…" }` → `{ token }`
 
 ### `POST /api/auth/logout`
-Tokens are stateless, so there is nothing to revoke — the client drops it. The endpoint exists so the logout appears in the audit trail.
+Stateless: the app forgets its token.
 
 ### `GET /api/auth/me`
-`→ { "user": { "role": "owner", "name": "Owner", "exp": 1796979042102 } }` or `{ "user": null }`.
+`→ { user: { role, name, staffId? } | null }`
 
 ---
 
 ## State — the sync the app runs on
 
+Each device keeps a full working copy and exchanges **only what changed**. See [ARCHITECTURE.md](ARCHITECTURE.md#the-sync-model).
+
 ### `GET /api/state`
-```json
-→ { "rev": 42, "state": { … the whole document … }, "serverTime": 1796979042102 }
-```
-Device-only settings (theme, density, session, outbox, which package this screen is on) are **not** in here — they live in each browser. See [DATA-MODEL.md](DATA-MODEL.md).
+`→ { full: true, dbId, version, state: { biz, brand, rates, …, catalog, tx, … }, historyDays }` — transactions of the last `HISTORY_DAYS` days (plus any still waiting for a void decision). No hashes, no PINs.
 
-### `PUT /api/state`
-```json
-{ "rev": 42, "state": { … } }
-→ { "rev": 43 }
-```
-**409** if `rev` is not the server's current revision:
-```json
-{ "error": "Revisi kedaluwarsa — tarik dulu (GET /api/state) lalu kirim ulang",
-  "status": 409, "details": { "yourRev": 42, "serverRev": 44 } }
-```
-Pass `rev: null` to force the write without the check. Only do that from a tool; a till that skips the check overwrites the other tills' sales.
+### `GET /api/state?since=42&dbId=…`
+`→ { full: false, dbId, version, set: { biz: … }, rows: { "product.store": [ … ] }, removed: { "held": ["h_…"] } }`
+Falls back to `full: true` when `since` is older than the tombstones kept.
 
-Unknown and device-only keys are stripped, missing collections are filled in (`db/schema.js` `normalize`).
+### `PATCH /api/state`
+```json
+{ "base": 42, "dbId": "7f1c…",
+  "set":    { "seq": { "CASH-141226": 3 } },
+  "upsert": { "tx": [ { … } ], "product.store": [ { "id": "si_…", "stock": 47, … } ] },
+  "remove": { "held": ["h_…"] } }
+```
+→ **200** `{ ok, ignored, version, …changes since base }` or **409** `{ conflicts: [ { coll, id } ], …changes since base }` when a row was changed elsewhere after `base`. The app merges (stock: server + its own delta) and sends again. **409** with `reset: true` means `dbId` no longer matches (database replaced).
+
+What a **cashier** may send is filtered on the server: product / ingredient **stock only**, station `maint` only, shifts without `verified`, void requests always `pending`, transactions never `voided`, the activity log write-once, and nothing in `staff`, `biz`, `brand`, `rates`, `happy`, `equip`. The owner may send everything except staff (→ `/api/staff`).
 
 ### `GET /api/state/meta`
-Counts without the payload — cheap enough to poll.
-```json
-→ { "rev": 43, "serverTime": …, "counts": { "tx": 517, "shifts": 28, "openShifts": 1,
-     "sessions": 5, "pendingRequests": 1, "products": { "store": 23, "service": 11 }, "logs": 12 } }
-```
+`→ { dbId, version, setup, counts }` — cheap check.
 
-### `POST /api/state/reset`
-Wipes the database and re-seeds the demo data. **Not owner-only** — the demo Reset button uses it. Add `requireOwner` for a real shop.
+There is deliberately no "replace everything" and no reset over HTTP.
 
 ---
 
 ## Sync — the offline outbox
 
 ### `POST /api/sync/outbox`
-```json
-{ "ops": [ { "id": "ob_x7f2a1b", "type": "tx", "ref": "tx_k3f9a2b",
-             "at": 1796979042102, "by": "Qori", "pkg": "store" } ] }
-→ { "accepted": ["ob_x7f2a1b"], "rev": 43 }
-```
-The ops are receipts, not commands — the state push just before them already carried the data. What this adds is the audit trail: an op created more than a minute ago is recorded with when it *actually* happened, so after a power cut the owner can see the gap.
-
-Idempotent by op `id`: a till that retries after a timeout is safe. Max 500 ops per call.
+`{ "ops": [ { "id": "ob_…", "type": "tx", "ref": "tx_…", "at": …, "by": "Qori", "pkg": "store" } ] }` — receipts of actions done offline (the data itself travels with `PATCH /api/state`). Ops older than a minute land in the activity log with their real time. Idempotent per op id.
 
 ### `GET /api/sync/status`
-`→ { "rev": 43, "serverTime": …, "opsSeenSinceBoot": 12 }`
+`→ { version, dbId, serverTime }`
 
 ---
 
@@ -351,22 +357,24 @@ The counted figure becomes the new stock, and the difference is kept on record �
 
 ### `GET /api/staff`
 ```json
-→ { "rows": [ { "id": "c1", "name": "Qori", "active": true, "hasPin": true, "onShift": false } ] }
+→ { "rows": [ { "id": "c_…", "name": "Qori", "active": true, "hasPin": true, "onShift": false } ] }
 ```
-**PINs are never returned**, not even to the owner. `hasPin` is as close as it gets.
+**PINs never leave the server** (they are stored as hashes). `hasPin` is as close as it gets.
 
 ### `POST /api/staff` — owner
-`{ "name": "Rina", "pin": "4321", "active": true }` — PIN must be 4–6 digits; duplicate names are refused.
+`{ "name": "Rina", "pin": "4321", "active": true }` — PIN 4–6 digits; duplicate names → **409**.
 
 ### `PATCH /api/staff/:id` — owner
-Change `name`, `pin` or `active`. **409** when deactivating a cashier who is mid-shift.
+Change `name`, `pin` (blank = keep) or `active`. A new PIN or deactivation signs that cashier's devices out. **409** renaming / deactivating mid-shift.
 
 ### `DELETE /api/staff/:id` — owner
-**409** mid-shift.
+**409** mid-shift. Their past transactions stay.
 
 ---
 
 ## Settings
+
+The app saves these through `PATCH /api/state` like everything else; these routes are for scripts.
 
 ### `GET /api/settings`
 `→ { biz, brand, rates, happy, equip }`
@@ -377,36 +385,34 @@ Accepts `biz`, `rates`, `happy`, `equip`; each is merged, not replaced.
 { "happy": { "on": true, "start": "10:00", "end": "15:00", "pct": 20 },
   "rates": { "ps": { "reguler": 13000, "vip": 21000 } } }
 ```
-`happy.pct` must be 0–100 and the times `HH:MM`.
 
 ### `PUT /api/settings/brand/:pkg` — owner
-Colour, logo and receipt info for one package. The logo is a base64 data URL (the frontend shrinks it to ≤256px WebP first); anything over ~300KB is refused.
+Colour, logo, QRIS image and receipt info for one package. Images are data URLs: logo ≤ ~300KB, QRIS ≤ ~700KB.
 
 ### `POST /api/settings/password` — owner
-`{ "password": "something-longer" }` — minimum 6 characters. Logged at `warn`.
+`{ "current": "…", "password": "min 8 chars" }` → `{ ok, token }`. Every other owner session is signed out; use the returned token.
 
 ---
 
 ## Logs
 
-Two different logs — see the README section on this.
+Two different logs:
 
-### `GET /api/logs` — the business audit trail
+### `GET /api/logs` — the business activity log
 Filters: `pkg`, `who`, `q`, `limit` (≤600). Newest first; this is the owner's Activity Log screen.
 ```json
 → { "total": 124, "limit": 100,
     "rows": [ { "id": "lg_…", "at": …, "who": "Owner", "action": "Void disetujui",
-                "detail": "QRIS-111226-003 · Rp 84.000 · stok dikembalikan", "pkg": "store" } ] }
+                "detail": "QRIS-111226-003 · Rp 84.000", "pkg": "store" } ] }
 ```
 
-### `GET /api/logs/server` — the HTTP log — **owner only**
-`?day=2026-12-11&lines=200` (default today, ≤2000 lines) — reads `backend/logs/app-<day>.log` from the end.
+### `GET /api/logs/server` — the request log (middleware) — **owner only**
+`?level=warn|error&q=text&limit=200&before=<id>`. Written by the request-log middleware to the database (`uc_server_log`, kept `LOG_KEEP_DAYS`): every write, every failure, and slow requests; chatty reads are skipped. Bodies are redacted (`pin`, `password`, `current`, `code`, `token`).
 ```json
-→ { "day": "2026-12-11", "file": "app-2026-12-11.log", "totalLines": 1842,
-    "rows": [ { "t": "2026-12-11T08:53:53.325Z", "level": "info",
-                "msg": "POST /api/transactions 201 12.4ms", "reqId": "3c7c34d1",
-                "who": "cashier:Qori", "ip": "192.168.1.22" } ] }
+→ { "rows": [ { "id": 812, "at": …, "level": "warn", "method": "POST", "path": "/api/auth/cashier",
+                "status": 401, "ms": 84.2, "who": null, "ip": "…", "req_id": "3c7c34d1", "msg": "PIN salah" } ] }
 ```
+Locally the same lines also go to the console and `backend/logs/app-<day>.log`.
 
 ---
 
@@ -444,7 +450,12 @@ Voided transactions are excluded from every report.
 ## Health
 
 ### `GET /api/health`
-No auth. `{ ok, env, uptimeSec, rev, serverTime, counts: { … } }`.
+No auth. **200** when configured and the database answers, **503** otherwise:
+```json
+→ { "ok": true, "env": "production", "vercel": true, "store": "postgres", "problems": [],
+    "serverTime": …, "db": { "ok": true, "version": 42, "latencyMs": 9 } }
+```
+`problems` names missing environment variables. Open it right after deploying.
 
 ---
 
@@ -455,12 +466,11 @@ B=http://localhost:4000/api
 
 # log in as the owner and keep the token
 OT=$(curl -s -X POST $B/auth/owner -H 'Content-Type: application/json' \
-      -d '{"password":"owner123"}' | python -c "import sys,json;print(json.load(sys.stdin)['token'])")
+      -d '{"password":"your-owner-password"}' | node -pe "JSON.parse(require('fs').readFileSync(0)).token")
 
 curl -s "$B/reports/summary?pkg=store&range=7d" -H "Authorization: Bearer $OT"
-curl -s "$B/products?pkg=store&q=kopi"
-curl -s "$B/stations" | python -m json.tool | head -40
+curl -s "$B/state/meta" -H "Authorization: Bearer $OT"
 curl -s "$B/reports/export?pkg=store&range=7d" -H "Authorization: Bearer $OT" -o laporan.csv
 ```
 
-`npm run check:api` ([tools/check-backend.mjs](../tools/check-backend.mjs)) walks all of this against a throwaway database and is the most complete worked example of the flow.
+`npm run check:api` ([tools/check-backend.mjs](../tools/check-backend.mjs)) walks a cold start through all of this against a throwaway database and is the most complete worked example.

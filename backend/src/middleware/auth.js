@@ -3,12 +3,16 @@
 
    Tokens are stateless and signed with AUTH_SECRET:
        base64url(payload) + '.' + HMAC-SHA256(payload)
-   payload = { role: 'cashier'|'owner', name, staffId?, exp }
+   payload = { role: 'cashier'|'owner', name, staffId?, gen, db, exp }
 
-   That is deliberately simple — no JWT library, nothing to keep in the
-   database, and a restart does not log everyone out. It is NOT strong
-   enough for the open internet; see the Security section of the README
-   before exposing this beyond the shop's own network.
+   No JWT library and no session table, but a token is still checked
+   against the database on every request (attachUser):
+     db   the database id — a wiped database invalidates every token
+     gen  the owner's / cashier's generation counter, bumped when the
+          password or PIN changes or a cashier is deactivated, so old
+          tokens stop working at once
+   AUTH_SECRET must be a long random string in production (config.js
+   refuses to run without one).
 
    Three middlewares:
      attachUser   never refuses — just sets req.user when a valid token
@@ -19,12 +23,13 @@
 import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { ApiError } from '../lib/errors.js';
+import { db } from '../db/index.js';
 
 const b64 = (buf) => Buffer.from(buf).toString('base64url');
 const sign = (payload) => crypto.createHmac('sha256', config.auth.secret).update(payload).digest('base64url');
 
-export function issueToken({ role, name, staffId = null }) {
-  const payload = b64(JSON.stringify({ role, name, staffId, exp: Date.now() + config.auth.ttlMs }));
+export function issueToken({ role, name, staffId = null, gen = 0 }) {
+  const payload = b64(JSON.stringify({ role, name, staffId, gen, db: db.dbId, exp: Date.now() + config.auth.ttlMs }));
   return `${payload}.${sign(payload)}`;
 }
 
@@ -52,8 +57,22 @@ function bearer(req) {
   return h.startsWith('Bearer ') ? h.slice(7).trim() : '';
 }
 
+/* Is this (signature-valid) token still good against the current data? */
+function stillValid(claims) {
+  if (!claims || claims.db !== db.dbId) return null;
+  if (claims.role === 'owner') {
+    return (claims.gen || 0) === (db.data.auth.gen || 0) && db.data.auth.ownerHash ? claims : null;
+  }
+  if (claims.role === 'cashier') {
+    const st = db.data.staff.find((s) => s.id === claims.staffId);
+    if (!st || !st.active || (claims.gen || 0) !== (st.gen || 0)) return null;
+    return { ...claims, name: st.name };          // a rename shows up at once
+  }
+  return null;
+}
+
 export function attachUser(req, res, next) {
-  req.user = verifyToken(bearer(req));
+  req.user = db.loaded ? stillValid(verifyToken(bearer(req))) : null;
   next();
 }
 

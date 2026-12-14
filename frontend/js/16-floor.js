@@ -45,6 +45,8 @@ function floorPage() {
       <div class="legend">${['free', 'active', 'soon', 'over', 'maint'].map((k) => `<span style="color:var(--${{ free: 'ok', active: 'info', soon: 'warn', over: 'danger', maint: 'off' }[k]})"><span class="dot"></span><span class="muted">${ST_LABEL[k]} ${counts[k]}</span></span>`).join('')}</div>
     </div>
     ${isHappy() ? `<div class="note mb small">Happy Hour aktif ${S.happy.start}–${S.happy.end}: sesi yang dimulai sekarang dapat potongan ${S.happy.pct}%.</div>` : ''}
+    ${S.stations.length ? '' : `<div class="empty">Belum ada stasiun PS / meja biliar.<br><span class="small">Owner menambahkannya di menu Produk & Harga → Stasiun.</span></div>`}
+    ${S.stations.length && !['ps', 'billiard'].some((k) => S.rates[k].reguler || S.rates[k].vip) ? `<div class="note small mb">Tarif per jam masih Rp 0. Owner bisa mengaturnya di Produk & Harga.</div>` : ''}
     <div class="stations" id="stgrid">${list.map(stCard).join('')}</div>`;
 }
 function stCard(st) {

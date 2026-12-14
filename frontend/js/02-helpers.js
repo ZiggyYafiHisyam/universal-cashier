@@ -22,5 +22,4 @@ const dur = (ms) => { const neg = ms < 0; ms = Math.abs(ms); const h = Math.floo
 const durText = (ms) => { const h = Math.floor(ms / HOUR), m = Math.round(ms % HOUR / MIN); return (h ? h + ' j ' : '') + m + ' mnt'; };
 const r100 = (n) => Math.round(n / 100) * 100;
 const startOfDay = (t = Date.now()) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
-function rng(seed) { return function () { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 

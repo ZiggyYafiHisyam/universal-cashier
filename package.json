@@ -2,14 +2,25 @@
   "name": "universal-cashier",
   "version": "1.0.0",
   "private": true,
-  "description": "Universal Cashier \u2014 POS for shops (Store Package) and venues (Service Package)",
+  "description": "Universal Cashier — POS for shops (Store Package) and venues (Service Package)",
+  "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
-    "install:all": "npm --prefix backend install",
-    "dev": "npm --prefix backend run dev",
-    "start": "npm --prefix backend start",
-    "reset": "npm --prefix backend run reset",
+    "dev": "node --watch backend/server.js",
+    "start": "node backend/server.js",
+    "db:init": "node backend/scripts/db.js init",
+    "db:status": "node backend/scripts/db.js status",
+    "db:reset": "node backend/scripts/db.js reset",
     "check": "node tools/check-frontend.mjs",
     "check:api": "node tools/check-backend.mjs",
     "test": "node tools/check-frontend.mjs && node tools/check-backend.mjs"
+  },
+  "dependencies": {
+    "compression": "1.8.2",
+    "cors": "2.8.5",
+    "express": "4.22.3",
+    "pg": "8.23.1"
   }
 }

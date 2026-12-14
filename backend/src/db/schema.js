@@ -7,16 +7,17 @@
    is the same information in prose.
    ==================================================================== */
 import { ApiError } from '../lib/errors.js';
-import { defaultBrand, seedIngredients, seedEmoji } from './seed.js';
+import { defaultBrand, defaultBiz, defaultRates, defaultHappy, defaultEquip } from './defaults.js';
+import { PACKAGES } from './collections.js';
 
-export const PACKAGES = ['store', 'service'];
+export { PACKAGES };
 
 /* --------------------------------------------------------------------
    THE DOCUMENT
    --------------------------------------------------------------------
    v           schema version (1)
    biz         { store, service }            shop name per package
-   ownerPass   string                        owner password (plain — see README security note)
+   auth        { ownerHash, gen, fails, lockUntil }   server only, never sent
    brand       { store: Brand, service: Brand }
    staff       Staff[]
    catalog     { store: Product[], service: Product[] }
@@ -51,8 +52,11 @@ export const PRODUCT_FIELDS = ['name', 'cat', 'price', 'stock', 'min', 'fnb', 'b
 /* Ingredient  { id, name, unit, stock, min, cost } — cost is Rp per unit */
 export const INGREDIENT_FIELDS = ['name', 'unit', 'stock', 'min', 'cost'];
 
-/* Staff  { id, name, pin, active } */
-export const STAFF_FIELDS = ['name', 'pin', 'active'];
+/* Staff  { id, name, pinHash, active, gen, fails, lockUntil }
+   pinHash/fails/lockUntil never leave the server; clients see
+   { id, name, active, hasPin }. `gen` bumps when the PIN changes or the
+   cashier is deactivated, which invalidates their open tokens. */
+export const STAFF_FIELDS = ['name', 'active'];
 
 /* Station  { id, name, kind:'ps'|'billiard', tier:'reguler'|'vip', maint } */
 export const STATION_FIELDS = ['name', 'kind', 'tier', 'maint'];
@@ -123,7 +127,7 @@ export function requireFields(body, fields) {
    frontend does so both sides agree on defaults.
    -------------------------------------------------------------------- */
 const DEVICE_ONLY = ['theme', 'density', 'showPics', 'session', 'outbox', 'online',
-  'offlineManual', 'lastSync', 'night', 'pkg'];
+  'offlineManual', 'lastSync', 'night', 'pkg', 'ownerPass', '_sync'];
 
 const ARRAYS = ['staff', 'stations', 'sessions', 'tx', 'shifts', 'requests', 'logs', 'restocks', 'opnames', 'held'];
 
@@ -134,22 +138,17 @@ export function normalize(doc) {
   s.v = 1;
   for (const k of ARRAYS) if (!Array.isArray(s[k])) s[k] = [];
   if (!s.seq || typeof s.seq !== 'object') s.seq = {};
-  if (!s.biz) s.biz = { store: 'Toko Saya', service: 'Venue Saya' };
+  if (!s.auth || typeof s.auth !== 'object') s.auth = {};
+  if (!s.biz) s.biz = defaultBiz();
   if (!s.catalog) s.catalog = { store: [], service: [] };
   for (const pk of PACKAGES) if (!Array.isArray(s.catalog[pk])) s.catalog[pk] = [];
   if (!s.ingredients) s.ingredients = { store: [], service: [] };
   for (const pk of PACKAGES) if (!Array.isArray(s.ingredients[pk])) s.ingredients[pk] = [];
-  if (!s.rates) s.rates = { ps: { reguler: 12000, vip: 20000 }, billiard: { reguler: 35000, vip: 50000 } };
-  if (!s.happy) s.happy = { on: false, start: '10:00', end: '15:00', pct: 20 };
-  if (!s.equip) s.equip = { ps: { 'Stik': 2 }, billiard: { 'Stik biliar': 2, 'Set bola': 1, 'Kapur': 1 } };
-  if (!s.ownerPass) s.ownerPass = 'owner123';
+  if (!s.rates) s.rates = defaultRates();
+  if (!s.happy) s.happy = defaultHappy();
+  if (!s.equip) s.equip = defaultEquip();
 
   if (!s.brand) s.brand = defaultBrand();
   for (const pk of PACKAGES) s.brand[pk] = { ...defaultBrand()[pk], ...(s.brand[pk] || {}) };
-
-  seedEmoji(s);
-  if (!s.ingredients.store.length) seedIngredients(s);
-
-  if (s.logs.length > 600) s.logs.length = 600;
   return s;
 }

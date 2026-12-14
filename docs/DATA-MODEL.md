@@ -1,14 +1,20 @@
 # Data model
 
-One document holds the shop. Open `backend/data/db.json` in a text editor and you are looking at all of it:
+The shop is one logical document — what the frontend calls **`S`** and what `GET /api/state` returns as `state` — stored as records:
 
-```json
-{ "rev": 43, "savedAt": 1796979042102, "data": { "v": 1, "biz": {…}, "catalog": {…}, "tx": […], … } }
-```
+| Table | Holds |
+|---|---|
+| `uc_doc` | the small documents: `biz`, `brand`, `rates`, `happy`, `equip`, `seq`, `auth` (server only) |
+| `uc_rows` | one row per record: `coll` (`tx`, `shifts`, `product.store`, `ingredient.service`, …), `id`, `data` (JSONB), `ord`, `ver` |
+| `uc_tomb` | deleted record ids, so other devices learn about deletes |
+| `uc_meta` | `db_id` (changes on reset), the global `version` |
+| `uc_server_log` | the request log written by the middleware |
 
-`rev` and `savedAt` are the file's own bookkeeping; `data` is the document described below. The same shape is what the frontend calls **`S`** and what `GET /api/state` returns as `state`.
+Readable views for the Neon SQL editor: `v_transactions`, `v_products`, `v_shifts`, `v_staff` (no hashes), `v_activity`.
 
-The authoritative version of this is [backend/src/db/schema.js](../backend/src/db/schema.js) — the comments there are the schema. This file is the prose version.
+Locally without `DATABASE_URL`, the same structure lives in one JSON file (`backend/data/db.json`).
+
+The authoritative shapes are in [backend/src/db/schema.js](../backend/src/db/schema.js) and [collections.js](../backend/src/db/collections.js); this file is the prose version.
 
 ---
 
@@ -18,7 +24,7 @@ Two cashiers in one shop share products and prices. They do **not** share "this 
 
 **Shared — in the database, synced to every till:**
 
-`v` · `biz` · `ownerPass` · `brand` · `staff` · `catalog` · `ingredients` · `stations` · `rates` · `happy` · `equip` · `sessions` · `tx` · `shifts` · `requests` · `restocks` · `opnames` · `logs` · `held` · `seq`
+`v` · `biz` · `brand` · `staff` (names only) · `catalog` · `ingredients` · `stations` · `rates` · `happy` · `equip` · `sessions` · `tx` · `shifts` · `requests` · `restocks` · `opnames` · `logs` · `held` · `seq`
 
 **Per device — only in that browser's localStorage, never sent:**
 
@@ -34,13 +40,15 @@ Two cashiers in one shop share products and prices. They do **not** share "this 
 | `offlineManual` | the forced-offline switch |
 | `lastSync` | when this screen last agreed with the server |
 
-The split is two arrays at the top of [frontend/js/06-sync.js](../frontend/js/06-sync.js): **`SERVER_KEYS`** and **`DEVICE_KEYS`**. Add a field to the wrong one and it will either sync when it should not, or fail to. `db/schema.js` `normalize()` strips the device keys again on the way in, so a buggy client cannot force one into the shop's data.
+**Server only — never sent to any device:** `auth` (owner password hash, token generation, lockout counters) and each cashier's `pinHash`, `gen`, `fails`, `lockUntil`.
+
+The split is at the top of [frontend/js/06-sync.js](../frontend/js/06-sync.js): **`SYNC_COLLS`** / **`SYNC_DOCS`** and **`DEVICE_KEYS`**. Add a field to the wrong one and it will either sync when it should not, or fail to. `db/schema.js` `normalize()` strips the device keys again on the way in, so a buggy client cannot force one into the shop's data.
 
 ---
 
 ## Ids
 
-`prefix_random7` — `tx_k3f9a2b`, `sh_qiayagu`, `ing_kopi`. Generated on whichever side creates the record ([frontend/js/02-helpers.js](../frontend/js/02-helpers.js) `uid`, [backend/src/lib/ids.js](../backend/src/lib/ids.js) `uid`) and never reused. Products from the seed use readable ids (`si1`…`si23` for store, `ci1`… for service) and ingredients use `ing_<name>`.
+`prefix_random7` — `tx_k3f9a2b`, `sh_qiayagu`, `ing_kopi`. Generated on whichever side creates the record ([frontend/js/02-helpers.js](../frontend/js/02-helpers.js) `uid`, [backend/src/lib/ids.js](../backend/src/lib/ids.js) `uid`) and never reused. Products created in the app get `si_…` ids, ingredients `ing_…`, stations `st_…`.
 
 Ids are the merge key. Two tills that both create records offline will not collide, and a merge unions by id — which is why nothing generates sequential ids except transaction codes.
 
@@ -52,10 +60,13 @@ Ids are the merge key. Two tills that both create records offline will not colli
 Schema version. `1`. `migrate()` (frontend) and `normalize()` (backend) bring older documents up to it.
 
 ### `biz`
-`{ store: 'Kopi & Mart Demo', service: 'Arena PS & Biliar Demo' }` — the shop name per package, shown in the sidebar, on receipts and on the splash.
+`{ store: 'Kopi Senja', service: 'Arena Senja' }` — set at first-run setup (defaults `Toko Saya` / `Venue Saya`); the shop name per package, shown in the sidebar, on receipts and on the splash.
 
-### `ownerPass`
-The owner password, **plain text**. See the README's Security section.
+### `auth` — server only
+`{ ownerHash, gen, fails, lockUntil, locks, setupAt }`. `ownerHash` is a scrypt hash; empty means the shop has not been set up and `POST /api/setup` is open. `gen` is bumped when the password changes, which revokes every older owner token. Never part of any response.
+
+### `staff`
+`{ id, name, active }` on devices; on the server also `pinHash` (scrypt), `gen`, `fails`, `lockUntil`. Changed only through `/api/staff`.
 
 ### `brand`
 `{ store: Brand, service: Brand }` — each package has its own look.
@@ -69,7 +80,8 @@ The owner password, **plain text**. See the README's Security section.
   anim:      true,               // drifting background light
   font:      'modern' | 'rounded' | 'condensed' | 'serif' | 'mono',
   celebrate: true,               // confetti on success
-  logo:      '',                 // base64 data URL, shrunk to <=256px WebP
+  logo:      '',                 // base64 data URL, shrunk to <=256px WebP (<= ~300KB)
+  qris:      '',                 // the shop's static QRIS image, PNG <= ~700KB
   address:   'Padang · Sumatera Barat',
   phone:     '', social:  '', wifi: '',
   footer:    'Terima kasih 🙏'
@@ -78,13 +90,13 @@ The owner password, **plain text**. See the README's Security section.
 
 `color` through `font` drive the whole surface; `address` through `footer` print on the 58mm receipt. One brand colour produces every CSS variable via `themeVars()` ([frontend/js/09-brand.js](../frontend/js/09-brand.js)), which also picks black or white button text for contrast. Status colours (ok / warn / danger) never change with the brand.
 
-The logo shows in the app and on printed reports, not on 58mm receipts — thermal printers make a mess of it.
+The logo shows in the app and on printed reports, not on 58mm receipts — thermal printers make a mess of it. `qris` is shown when the cashier picks QRIS and on the customer display; `GET /api/public` leaves it out to stay small.
 
 ### `rates`
-`{ ps: { reguler: 12000, vip: 20000 }, billiard: { reguler: 35000, vip: 50000 } }` — Rupiah per hour. Overtime and open billing bill a quarter of this per started 15 minutes.
+`{ ps: { reguler: 12000, vip: 20000 }, billiard: { reguler: 35000, vip: 50000 } }` — Rupiah per hour, all `0` on a new shop. Overtime and open billing bill a quarter of this per started 15 minutes.
 
 ### `happy`
-`{ on: true, start: '10:00', end: '15:00', pct: 20 }` — a percentage off the hourly rate. **Locked onto the session at its start**, so a session that began during happy hour keeps the discount after it ends.
+`{ on: true, start: '10:00', end: '15:00', pct: 20 }` (off on a new shop) — a percentage off the hourly rate. **Locked onto the session at its start**, so a session that began during happy hour keeps the discount after it ends.
 
 ### `equip`
 `{ ps: { 'Stik': 2 }, billiard: { 'Stik biliar': 2, 'Set bola': 1, 'Kapur': 1 } }` — the checklist template offered when a session starts. The actual counts are copied onto the session as `equipOut`.
@@ -286,9 +298,9 @@ The counted figure becomes the new stock **and** the difference is written down.
   detail: 'QRIS-111226-003 · Rp 84.000 · stok dikembalikan', pkg: 'store' }
 ```
 
-Newest first, capped at 600 entries on both sides. This is the owner's Activity Log screen. It is **not** the HTTP log — that one is in `backend/logs/*.log`; see the README.
+Newest first. Devices and the server's working set keep the latest 600; the database keeps all of them. This is the owner's Activity Log screen. It is **not** the request log — that one is `uc_server_log` (`GET /api/logs/server`).
 
-Appended from the frontend by `log()` and from the backend by `recordAudit()` (via `res.locals.audit`). Backend appends are deliberately `silent` with respect to `rev` — see [ARCHITECTURE.md](ARCHITECTURE.md) for why that matters.
+Appended from the frontend by `log()` and from the backend by `recordAudit()` (via `res.locals.audit`). Lines are write-once: nobody can edit or delete them through the API.
 
 ### `held` — parked orders
 
@@ -312,10 +324,14 @@ Three conventions worth knowing before you touch the maths:
 
 ---
 
-## Starting empty, for a real shop
+## Cold start and reset
 
-The seed is 14 days of generated history, five live sessions, 23 store products with recipes — good for seeing the design, wrong for a real shop.
+A new database is empty: no products, staff, stations or history — no demo data at all. The first visitor sees *Setup pertama*, enters `SETUP_CODE`, the shop names and an owner password; the owner then adds products, cashiers and stations, and the dashboard's *Mulai di sini* checklist tracks what is left.
 
-In [backend/src/db/index.js](../backend/src/db/index.js) `init()`, swap `normalize(seedData())` for `normalize(EMPTY_SHAPE())`, delete `backend/data/db.json`, and restart. You get empty collections, sensible defaults for `rates`/`happy`/`equip`, and the default owner password — then add the shop's real products and staff through the owner screens, or `POST /api/products`.
+To wipe a shop and start over:
 
-`EMPTY_SHAPE()` lives in [backend/src/db/seed.js](../backend/src/db/seed.js) and is also what fills in any collection missing from an older `db.json`.
+```bash
+DATABASE_URL=postgres://… npm run db:reset     # asks you to type RESET
+```
+
+It empties every table and gives the database a new `db_id`; every device notices on its next sync, drops its local copy and shows the setup screen. `npm run db:status` shows the version and record counts.

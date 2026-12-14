@@ -1,18 +1,34 @@
 /* ====================================================================
-   GET /api/health — is the server up, and what does it hold?
-   The frontend calls this to decide whether it is online.
+   GET /api/health — is the server up, is it configured, can it reach
+   the database? No login needed, no business data in the answer.
+   Use it as the uptime check after deploying.
    ==================================================================== */
 import { Router } from 'express';
-import { stateMeta } from '../services/state.service.js';
-import { config } from '../config.js';
+import { config, configProblems, onVercel } from '../config.js';
+import { getStore } from '../db/index.js';
 
 export const healthRoutes = Router();
 
-healthRoutes.get('/', (req, res) => {
-  res.json({
-    ok: true,
+healthRoutes.get('/', async (req, res) => {
+  const problems = configProblems();
+  const out = {
+    ok: false,
     env: config.env,
-    uptimeSec: Math.round(process.uptime()),
-    ...stateMeta(),
-  });
+    vercel: onVercel,
+    store: config.db.url ? 'postgres' : 'file',
+    problems,
+    serverTime: Date.now(),
+  };
+  const t0 = Date.now();
+  try {
+    const st = await getStore();
+    const m = await st.meta();
+    out.db = { ok: true, version: m.version, latencyMs: Date.now() - t0 };
+  } catch (e) {
+    req.log.error('health: database gagal', { error: e.message });
+    out.db = { ok: false, error: 'Database tidak bisa dihubungi' };
+  }
+  out.ok = !problems.length && out.db.ok;
+  res.set('Cache-Control', 'no-store');
+  res.status(out.ok ? 200 : 503).json(out);
 });

@@ -6,16 +6,21 @@
    ==================================================================== */
 
 /* ---------------- backend ---------------- */
-// Same origin by default: the backend serves this folder, so "" works for
-// both `npm run dev` (localhost:4000) and a LAN device hitting the same host.
-// Point it at e.g. 'http://192.168.1.10:4000' to split frontend/backend hosts.
+// Same origin by default: on Vercel the API lives at /api next to this
+// folder, and `npm run dev` serves both from localhost:4000. Point it
+// elsewhere only when the backend runs on another host (then set
+// CORS_ORIGIN on the backend too).
 const API_BASE = (window.UC_API_BASE ?? '').replace(/\/$/, '');
 const API_PREFIX = API_BASE + '/api';
 const TOKEN_KEY = 'uc_token';        // auth token from POST /api/auth/*
-const PUSH_DEBOUNCE = 700;           // ms to wait before pushing state to the server
+const PUSH_DEBOUNCE = 700;           // ms to wait before pushing changes to the server
+const POLL_MS = 20000;               // how often an idle screen asks for others' changes
+const APP_VERSION = '1.0.0';
 
 /* ---------------- domain constants ---------------- */
-const KEY = 'uc_v01';                // localStorage key for the offline snapshot
+const KEY = 'uc_v1';                 // localStorage key for the offline snapshot
+const SYNC_KEY = 'uc_v1_sync';       // what the server last confirmed (06-sync.js)
+const OLD_KEYS = ['uc_v01'];         // the demo build's data: deleted on boot (cold start)
 const DENOMS = [100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100];
 const MIN = 60000, HOUR = 3600000, Q = 15 * MIN;
 

@@ -1,39 +1,53 @@
 /* ====================================================================
    tools/check-backend.mjs      run with:  npm run check:api
 
-   Starts the real app on a spare port against a THROWAWAY database
-   (backend/data/check-*.json, deleted afterwards), walks the whole
-   operator flow, and asserts the rules hold. Your own data is untouched.
+   Starts the real app on a spare port against a THROWAWAY database and
+   walks a cold start end to end. Your own data is never touched:
 
-   The flow it walks is the one from the PRD:
-     login -> open shift with counted cash -> sell -> check the stock moved
-     -> ask for a void -> owner approves -> stock comes back
-     -> close the shift (variance needs a note) -> owner verifies
-   plus the refusals that matter: a cashier cannot void or verify, a
-   client cannot set its own prices, a stale revision cannot clobber.
+     - default: a scratch JSON file (backend/data/check-*.json, deleted)
+     - CHECK_DATABASE_URL=postgres://...  the same flow on Postgres. That
+       database is WIPED first, so point it at a test database only.
+       DATABASE_URL from .env is deliberately ignored here.
+
+   The flow:
+     setup (with SETUP_CODE) -> owner adds cashier, products, recipe,
+     stations -> cashier logs in -> open shift -> sell -> stock moves
+     -> void asked / approved -> restock / opname -> rental session
+     -> close shift -> verify -> delta sync (pull since, push, conflict)
+   plus the refusals that matter: no secrets in any response, no access
+   without a token, wrong PINs lock, a changed PIN signs devices out, a
+   cashier cannot set prices, approve, verify or manage staff.
    ==================================================================== */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PG = process.env.CHECK_DATABASE_URL || '';
 const DB = path.join('data', `check-${Date.now()}.json`);
 
-// point config.js at a scratch database and quiet the logs before importing
+// set BEFORE config.js loads, so .env cannot point the check at real data
+process.env.DATABASE_URL = PG;
+process.env.POSTGRES_URL = '';
 process.env.DB_FILE = DB;
 process.env.LOG_LEVEL = 'error';
 process.env.LOG_TO_FILE = 'false';
 process.env.SERVE_FRONTEND = 'false';
-process.env.AUTH_SECRET = 'check-secret';
+process.env.AUTH_SECRET = 'check-secret-'.padEnd(40, 'x');
+process.env.SETUP_CODE = 'kode-uji-123';
+process.env.AUTH_MAX_FAILS = '3';
 
 const { createApp } = await import('../backend/src/app.js');
 const { config } = await import('../backend/src/config.js');
-const { db } = await import('../backend/src/db/index.js');
+const { db, getStore } = await import('../backend/src/db/index.js');
 
 let failures = 0;
 const ok = (m) => console.log('  \x1b[32mok\x1b[0m   ' + m);
 const bad = (m, d) => { failures++; console.log('  \x1b[31mFAIL\x1b[0m ' + m + (d ? '\n       ' + d : '')); };
 const check = (cond, m, d) => (cond ? ok(m) : bad(m, d));
+
+await getStore();
+await db.wipe();                       // cold start (scratch file / test database)
 
 const app = createApp();
 const server = await new Promise((res) => { const s = app.listen(0, '127.0.0.1', () => res(s)); });
@@ -49,32 +63,93 @@ async function call(method, p, body) {
   const text = await r.text();
   let json = null;
   try { json = text ? JSON.parse(text) : null; } catch (e) { json = { raw: text }; }
-  return { status: r.status, body: json };
+  return { status: r.status, body: json, text };
 }
 const GET = (p) => call('GET', p);
 const POST = (p, b) => call('POST', p, b);
-const PUT = (p, b) => call('PUT', p, b);
+const PATCH = (p, b) => call('PATCH', p, b);
+const SECRET = /pinHash|ownerHash|scrypt\$|"pin"\s*:|kode-uji-123|rahasia-owner/;
 
 console.log('\nUniversal Cashier — pemeriksaan backend');
-console.log(`server uji di ${BASE}, database sekali pakai ${DB}\n`);
+console.log(`server uji di ${BASE}, database sekali pakai: ${PG ? 'Postgres (CHECK_DATABASE_URL)' : DB}\n`);
 
 try {
+  /* ---------------- cold start ---------------- */
+  console.log('Cold start & setup');
+  const health = await GET('/health');
+  check(health.status === 200, `health 200 (${health.body?.store || '?'})`, JSON.stringify(health.body));
+  let pub = (await GET('/public')).body;
+  check(pub.setup === false && pub.needsCode === true && pub.staff.length === 0, 'database kosong: belum setup, butuh kode, tanpa kasir');
+  check((await GET('/state')).status === 401, '/state tanpa token ditolak 401');
+  check((await call('PUT', '/state', {})).status !== 200, 'PUT /state (timpa semua) sudah tidak ada');
+  check((await POST('/auth/owner', { password: 'apa-saja-123' })).status === 409, 'login owner sebelum setup ditolak 409');
+  check((await POST('/setup', { password: 'rahasia-owner', code: 'salah' })).status === 401, 'setup dengan kode salah ditolak 401');
+  check((await POST('/setup', { password: 'pendek', code: 'kode-uji-123' })).status === 400, 'password owner < 8 karakter ditolak 400');
+  const setup = await POST('/setup', { password: 'rahasia-owner', code: 'kode-uji-123', biz: { store: 'Kopi Uji', service: 'Arena Uji' } });
+  check(setup.status === 201 && !!setup.body.token, 'setup awal membuat owner dan memberi token');
+  check((await POST('/setup', { password: 'rahasia-owner2', code: 'kode-uji-123' })).status === 409, 'setup kedua ditolak 409 (tidak bisa diambil alih)');
+  pub = (await GET('/public')).body;
+  check(pub.setup === true && pub.biz.store === 'Kopi Uji', 'nama usaha tersimpan');
+
+  auth = setup.body.token;
+  const OWNER0 = auth;
+  const full0 = await GET('/state');
+  check(full0.status === 200 && full0.body.full === true, 'owner menarik state penuh');
+  const s0 = full0.body.state;
+  check(!s0.tx.length && !s0.staff.length && !s0.catalog.store.length && !s0.logs.some((l) => l.action !== 'Setup awal toko'), 'tidak ada data demo sama sekali');
+
+  /* ---------------- owner fills the shop ---------------- */
+  console.log('\nOwner mengisi toko');
+  const addC = await POST('/staff', { name: 'Qori', pin: '1234' });
+  check(addC.status === 201 && addC.body.hasPin === true, 'tambah kasir Qori');
+  const C1 = addC.body.id;
+  check((await POST('/staff', { name: 'qori', pin: '1111' })).status === 409, 'nama kasir kembar ditolak 409');
+  check((await POST('/staff', { name: 'Budi', pin: '12' })).status === 400, 'PIN < 4 angka ditolak 400');
+
+  const fixture = {
+    'ingredient.store': [
+      { id: 'ing_kopi', name: 'Biji kopi', unit: 'gr', stock: 2000, cost: 200, min: 200 },
+      { id: 'ing_cup', name: 'Cup', unit: 'pcs', stock: 200, cost: 500, min: 20 },
+    ],
+    'product.store': [
+      { id: 'si1', name: 'Kopi Susu Gula Aren', cat: 'Kopi', price: 18000, packQty: 0, packPrice: 0, promo: 0, min: 0, barcode: '', fnb: true, emoji: '☕', img: '', stock: 0, recipe: [{ ingId: 'ing_kopi', qty: 18 }, { ingId: 'ing_cup', qty: 1 }] },
+      { id: 'si16', name: 'Aqua 600ml', cat: 'Minuman', price: 4000, packQty: 24, packPrice: 84000, promo: 0, min: 6, barcode: '8886008101053', fnb: false, emoji: '💧', img: '', stock: 100 },
+    ],
+    'product.service': [
+      { id: 'sv1', name: 'Indomie Goreng', cat: 'Makanan', price: 10000, packQty: 0, packPrice: 0, promo: 0, min: 0, barcode: '', fnb: false, emoji: '🍜', img: '', stock: 30 },
+    ],
+    stations: [
+      { id: 'st1', name: 'PS 1', kind: 'ps', tier: 'reguler', maint: false },
+      { id: 'st2', name: 'Meja 1', kind: 'billiard', tier: 'reguler', maint: true },
+    ],
+  };
+  let ver = full0.body.version;
+  const push1 = await PATCH('/state', { base: ver, dbId: full0.body.dbId, upsert: fixture,
+    set: { rates: { ps: { reguler: 10000, vip: 15000 }, billiard: { reguler: 30000, vip: 40000 } } } });
+  check(push1.status === 200 && push1.body.version > ver, `owner kirim produk, resep, stasiun, tarif (versi ${ver} -> ${push1.body.version})`, JSON.stringify(push1.body).slice(0, 200));
+  ver = push1.body.version;
+  check((await GET('/products?pkg=store')).body.rows.length === 2, 'produk tersimpan di database');
+
   /* ---------------- auth ---------------- */
-  console.log('Autentikasi');
-  check((await POST('/auth/owner', { password: 'salah' })).status === 401, 'password owner salah ditolak 401');
-  check((await POST('/auth/cashier', { staffId: 'c1', pin: '0000' })).status === 401, 'PIN kasir salah ditolak 401');
+  console.log('\nAutentikasi');
+  auth = '';
+  check((await POST('/auth/owner', { password: 'salah-banget' })).status === 401, 'password owner salah ditolak 401');
+  check((await POST('/auth/cashier', { staffId: C1, pin: '0000' })).status === 401, 'PIN kasir salah ditolak 401');
   check((await POST('/auth/cashier', { staffId: 'tidak-ada', pin: '1234' })).status === 401, 'kasir tak dikenal ditolak 401');
-  check((await POST('/auth/cashier', { staffId: 'c1' })).status === 400, 'field wajib kurang ditolak 400');
+  check((await POST('/auth/cashier', { staffId: C1 })).status === 400, 'field wajib kurang ditolak 400');
 
-  const cashier = await POST('/auth/cashier', { staffId: 'c1', pin: '1234' });
-  check(cashier.status === 200 && !!cashier.body.token, 'login kasir berhasil (PIN 1234)');
-  const owner = await POST('/auth/owner', { password: 'owner123' });
+  const cashier = await POST('/auth/cashier', { staffId: C1, pin: '1234' });
+  check(cashier.status === 200 && !!cashier.body.token, 'login kasir berhasil');
+  const owner = await POST('/auth/owner', { password: 'rahasia-owner' });
   check(owner.status === 200 && !!owner.body.token, 'login owner berhasil');
-
   const CASHIER = cashier.body.token, OWNER = owner.body.token;
 
+  auth = CASHIER;
   const staffList = await GET('/staff');
-  check(JSON.stringify(staffList.body).indexOf('"pin"') === -1, 'PIN tidak pernah ikut di respons /staff');
+  check(!SECRET.test(staffList.text), 'PIN / hash tidak pernah ikut di respons /staff');
+  check(!SECRET.test((await GET('/state')).text), 'state penuh tidak membawa hash / kode setup');
+  check((await POST('/staff', { name: 'Penyusup', pin: '9999' })).status === 403, 'kasir tidak bisa menambah staf (403)');
+  check(!SECRET.test((await GET('/public')).text), '/api/public tidak membocorkan rahasia');
 
   /* ---------------- shift ---------------- */
   console.log('\nShift');
@@ -154,7 +229,7 @@ try {
   const stopped = await POST(`/sessions/${sess.body.id}/stop`, { reason: 'Pelanggan pulang' });
   check(stopped.status === 200 && stopped.body.early === true, 'stop lebih awal dengan alasan diterima dan ditandai early');
 
-  const maint = (await GET('/stations')).body.rows.find((s) => s.maint);
+  const maint = (await GET('/stations')).body.rows.find((s) => s.maint || s.status === 'maint');
   check((await POST('/sessions', { stationId: maint.id, mode: 'open' })).status === 409, `stasiun perbaikan (${maint.name}) tidak bisa dipakai`);
 
   /* ---------------- close & verify ---------------- */
@@ -172,14 +247,27 @@ try {
   check((await POST(`/shifts/${sid}/verify`, {})).body.verified === true, 'owner memverifikasi tutup shift');
   check((await POST(`/shifts/${sid}/verify`, {})).status === 409, 'verifikasi ganda ditolak 409');
 
-  /* ---------------- state sync ---------------- */
-  console.log('\nSinkronisasi dokumen');
+  /* ---------------- delta sync ---------------- */
+  console.log('\nSinkronisasi delta (antar perangkat)');
   const st = (await GET('/state')).body;
-  const deviceKeys = ['theme', 'session', 'outbox', 'density', 'pkg'].filter((k) => k in st.state);
-  check(!deviceKeys.length, 'state server tidak menyimpan pengaturan per-perangkat', deviceKeys.join(', '));
-  check((await PUT('/state', { rev: st.rev, state: st.state })).body.rev === st.rev + 1, 'push dengan rev terkini menaikkan rev');
-  check((await PUT('/state', { rev: st.rev, state: st.state })).status === 409, 'push dengan rev kedaluwarsa ditolak 409 (tidak menimpa)');
-  check((await PUT('/state', { rev: null, state: 'bukan objek' })).status === 400, 'state bukan objek ditolak 400');
+  const deviceKeys = ['theme', 'session', 'outbox', 'density', 'pkg', 'ownerPass'].filter((k) => k in st.state);
+  check(!deviceKeys.length, 'state server tidak menyimpan pengaturan per-perangkat / password', deviceKeys.join(', '));
+  const since = await GET(`/state?since=${st.version}&dbId=${st.dbId}`);
+  check(since.status === 200 && !since.body.full && Object.keys(since.body.upsert || {}).length === 0, 'tarik sejak versi terkini: kosong');
+
+  auth = CASHIER;
+  const aqua0 = (await GET('/products/si16')).body;
+  const cheat2 = await PATCH('/state', { base: st.version, dbId: st.dbId, upsert: { 'product.store': [{ ...aqua0, price: 1, stock: aqua0.stock - 2 }] } });
+  check(cheat2.status === 200, 'kasir kirim stok baru', JSON.stringify(cheat2.body).slice(0, 160));
+  const aqua1 = (await GET('/products/si16')).body;
+  check(aqua1.price === 4000 && aqua1.stock === aqua0.stock - 2, `kasir hanya boleh ubah stok: harga tetap ${aqua1.price}, stok ${aqua0.stock} -> ${aqua1.stock}`);
+  const stale = await PATCH('/state', { base: st.version, dbId: st.dbId, upsert: { 'product.store': [{ ...aqua0, stock: 1 }] } });
+  check(stale.status === 409 && stale.body.conflicts?.length === 1, 'kiriman dari versi lama yang menabrak ditolak 409 + perubahan terbaru ikut');
+  check((await PATCH('/state', { base: 0, dbId: 'db-lain', upsert: {} })).status === 409, 'dbId lain (database diganti) ditolak 409');
+  check((await PATCH('/state', { base: cheat2.body.version, dbId: st.dbId, upsert: { tx: [{ id: 'tx-palsu', at: Date.now(), status: 'voided', total: 1, pkg: 'store', lines: [] }] } })).body?.ignored !== undefined,
+    'kiriman kasir tetap disaring di server');
+  const fakeVoid = (await GET('/state')).body.state.tx.find((t) => t.id === 'tx-palsu');
+  check(!fakeVoid || fakeVoid.status !== 'voided', 'kasir tidak bisa menandai transaksi void sendiri');
 
   const flushed = await POST('/sync/outbox', { ops: [{ id: 'ob_test1', type: 'tx', ref: sale.body.tx.id, at: Date.now() - 300000, by: 'Qori', pkg: 'store' }] });
   check(flushed.body.accepted?.length === 1, 'outbox diterima');
@@ -188,6 +276,7 @@ try {
 
   /* ---------------- reports & audit ---------------- */
   console.log('\nLaporan & jejak audit');
+  auth = OWNER;
   const sum = (await GET('/reports/summary?pkg=store&range=7d')).body;
   check(sum.revenue > 0 && sum.txCount > 0, `ringkasan 7 hari: Rp ${sum.revenue.toLocaleString('id-ID')} dari ${sum.txCount} transaksi`);
   check((await GET('/reports/daily?pkg=store&days=7')).body.rows.length === 7, 'grafik harian 7 titik');
@@ -196,24 +285,55 @@ try {
 
   const csvRes = await fetch(`${BASE}/reports/export?pkg=store&range=7d`, { headers: { Authorization: 'Bearer ' + OWNER } });
   const csv = await csvRes.text();
-  check(csvRes.status === 200 && csv.includes(';') && csv.split('\r\n').length > 2, `ekspor CSV ${csv.split('\r\n').length - 1} baris`);
-
+  check(csvRes.status === 200 && csv.includes('CASH-') && csv.split('\r\n').length >= 2, `ekspor CSV ${csv.split('\r\n').length - 1} baris transaksi`);
+  check((await GET('/products?pkg=bukan-paket')).status === 400, 'pkg tidak valid ditolak 400');
+  const logs = (await GET('/logs?limit=200')).body.rows;
   auth = '';
   check((await GET('/reports/summary?pkg=store')).status === 401, 'laporan tanpa token ditolak 401');
-  check((await GET('/products?pkg=bukan-paket')).status === 400, 'pkg tidak valid ditolak 400');
 
-  const logs = (await GET('/logs?limit=200')).body.rows;
   const expectAudit = ['Buka shift', 'Transaksi', 'Minta void', 'Void disetujui', 'Restock', 'Stok opname', 'Mulai sesi', 'Tutup shift', 'Verifikasi tutup shift'];
   const missing = expectAudit.filter((a) => !logs.some((l) => l.action === a));
   check(!missing.length, `jejak audit berisi ${expectAudit.length} jenis aksi`, missing.length ? 'tidak tercatat: ' + missing.join(', ') : '');
   check(logs.every((l) => l.who && l.action && l.at), 'tiap baris audit punya siapa / aksi / waktu');
+
+  /* ---------------- lockout & revocation ---------------- */
+  console.log('\nKeamanan login');
+  auth = OWNER;
+  const c2 = await POST('/staff', { name: 'Budi', pin: '5678' });
+  auth = '';
+  for (let i = 0; i < 3; i++) await POST('/auth/cashier', { staffId: c2.body.id, pin: '0000' });
+  const locked = await POST('/auth/cashier', { staffId: c2.body.id, pin: '5678' });
+  check(locked.status === 429, 'setelah 3x PIN salah, akun dikunci sementara (429) walau PIN benar', `dapat ${locked.status}`);
+
+  auth = OWNER;
+  check((await PATCH(`/staff/${C1}`, { pin: '4321' })).status === 200, 'owner mengganti PIN Qori');
+  auth = CASHIER;
+  check((await GET('/state/meta')).status === 401, 'token lama Qori langsung tidak berlaku (401)');
+  auth = '';
+  check((await POST('/auth/cashier', { staffId: C1, pin: '4321' })).status === 200, 'Qori masuk dengan PIN baru');
+
+  auth = OWNER;
+  const pw = await POST('/settings/password', { current: 'rahasia-owner', password: 'rahasia-baru-1' });
+  check(pw.status === 200 && !!pw.body.token, 'owner mengganti password, dapat token baru');
+  check((await GET('/state/meta')).status === 401, 'token owner lama ditolak setelah ganti password');
+  auth = OWNER0;
+  check((await GET('/state/meta')).status === 401, 'token dari setup juga ditolak');
+  auth = pw.body.token;
+  check((await GET('/state/meta')).status === 200, 'token baru berlaku');
+
+  const srv = await GET('/logs/server?limit=50');
+  check(srv.status === 200 && srv.body.rows.length > 0, `log server (middleware) tersimpan di database: ${srv.body.rows.length} baris`);
+  check(!SECRET.test(JSON.stringify(srv.body)), 'log server tidak menyimpan PIN / password');
+  auth = '';
+  check((await GET('/logs/server')).status === 401, 'log server tanpa token ditolak');
 } catch (e) {
   bad('pemeriksaan berhenti karena error', `${e.name}: ${e.message}\n       ${String(e.stack).split('\n')[1] || ''}`);
 }
 
 /* ---------------- tidy up ---------------- */
 server.close();
-await db.flush().catch(() => {});
+if (PG) await db.wipe().catch(() => {});
+await db.close().catch(() => {});
 for (const f of [config.db.file, config.db.file + '.tmp']) {
   try { if (fs.existsSync(f)) fs.unlinkSync(f); } catch (e) {}
 }

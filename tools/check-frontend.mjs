@@ -12,8 +12,8 @@
      2. loads every file, in that order, into one shared VM context with
         just enough DOM stubbed out
      3. asserts the functions each screen depends on actually exist
-     4. runs the pure logic (seed, migrate, pricing, theme vars) and
-        checks the numbers
+     4. builds a small shop in memory (there is no demo data any more)
+        and checks pricing, recipe stock, theme vars and the sync merge
 
    It does NOT replace opening the app in a browser — there is no layout
    or rendering here. It tells you the wiring is intact.
@@ -65,7 +65,7 @@ function stubElement(id = '') {
     insertAdjacentHTML() {}, remove() {}, focus() {}, click() {},
     addEventListener() {}, removeEventListener() {},
     querySelector: () => null, querySelectorAll: () => [],
-    getContext: () => null, setAttribute() {}, getAttribute: () => null,
+    getContext: () => null, setAttribute() {}, getAttribute: () => null, disabled: false,
   };
   return el;
 }
@@ -97,6 +97,8 @@ const sandbox = {
   scrollTo() {}, open: () => null, URL: { createObjectURL: () => 'blob:stub', revokeObjectURL() {} },
   Blob: class { constructor() {} }, FileReader: class { readAsDataURL() {} },
   Image: class { constructor() {} },
+  atob: (s) => Buffer.from(s, 'base64').toString('binary'),
+  TextEncoder, crypto: globalThis.crypto,
 };
 sandbox.window = sandbox;
 sandbox.globalThis = sandbox;
@@ -139,65 +141,79 @@ for (const rel of scripts) {
 /* ---------------- 4. the wiring each screen needs ---------------- */
 console.log('\nFungsi yang dipakai tiap layar');
 const EXPECTED = {
-  'persistensi & sinkron': ['save', 'bootState', 'pullState', 'queue', 'scheduleFlush', 'toggleOnline', 'paintSync', 'isOnline', 'syncPoll'],
+  'sinkron (06-sync)': ['save', 'saveLocal', 'bootState', 'pullNow', 'pushNow', 'scanLocal', 'applyChanges', 'applyFull', 'applyPublic', 'afterLogin', 'resolveRow', 'queue', 'scheduleFlush', 'toggleOnline', 'paintSync', 'isOnline', 'canSync', 'syncPoll', 'txSynced', 'authLost', 'databaseReplaced'],
   'backend': ['api', 'request', 'token', 'ApiError', 'ApiOffline'],
-  'login & shift': ['openShift', 'resumeShift', 'ownerLogin', 'lockScreen', 'logout', 'authCashier', 'authOwner', 'doClose', 'authLocallyInstead', 'loginFailed'],
+  'setup, login & shift': ['renderSetup', 'doSetup', 'openShift', 'resumeShift', 'ownerLogin', 'lockScreen', 'logout', 'authCashier', 'authOwner', 'offlineCashier', 'rememberCashier', 'doClose', 'loginFailed'],
   'POS': ['posPage', 'tapItem', 'addLine', 'checkout', 'holdCart', 'openSplit', 'applyDiscount', 'scanKey'],
-  'pembayaran & struk': ['openPayment', 'confirmPayment', 'receiptHTML', 'showReceipt', 'printHTML'],
+  'pembayaran & struk': ['openPayment', 'confirmPayment', 'qrisHTML', 'receiptHTML', 'showReceipt', 'printHTML'],
   'stasiun (paket servis)': ['floorPage', 'startSession', 'stopSess', 'extendSess', 'moveSess', 'sessionBill', 'finishSession', 'tabAdd'],
-  'owner': ['dashPage', 'reportsPage', 'productsPage', 'ingredientsPage', 'ownerStockPage', 'approvalsPage', 'staffPage', 'logsPage', 'settingsPage', 'decide', 'verifyShift', 'doRestock', 'saveOpname', 'exportCSV'],
+  'owner': ['dashPage', 'gettingStarted', 'reportsPage', 'productsPage', 'ingredientsPage', 'ownerStockPage', 'approvalsPage', 'staffPage', 'saveStaff', 'changeOwnerPassword', 'logsPage', 'openServerLog', 'settingsPage', 'pickQris', 'decide', 'verifyShift', 'doRestock', 'saveOpname', 'exportCSV'],
   'stok & resep': ['stockOf', 'needsOf', 'moveStock', 'canAdd', 'hasRecipe', 'recipeCost'],
   'harga': ['unitPrice', 'linePrice', 'totals', 'nextCode', 'isHappy'],
   'brand & tema': ['applyBrand', 'applyTheme', 'themeVars', 'brandVars', 'currentTheme', 'saveBrand'],
   'tampilan & shell': ['render', 'renderPage', 'go', 'toast', 'modal', 'closeModal', 'celebrate'],
   'layar pelanggan': ['renderDisplay', 'pushDisplay', 'openDisplay', 'dispCart'],
-  'data demo': ['seed', 'migrate', 'defaultBrand', 'seedIngredients'],
+  'data awal': ['emptyState', 'migrate', 'defaultBrand', 'guessEmoji'],
 };
+const GONE = ['seed', 'seedIngredients', 'resetDemo', 'fillDemoCash', 'authLocallyInstead', 'qrSVG'];
+const still = GONE.filter(defined);
+check(!still.length, 'kode demo sudah dibuang', still.length ? 'masih ada: ' + still.join(', ') : '');
+const src = scripts.map((rel) => fs.readFileSync(path.join(FE, rel), 'utf8')).join('\n');
+const leaks = ['ownerPass =', 'Owner123', '1611', 'Mockup', 'state/reset'].filter((w) => src.includes(w));
+check(!leaks.length, 'tidak ada password/PIN demo atau teks mockup di kode', leaks.join(', '));
 for (const [group, names] of Object.entries(EXPECTED)) {
   const missing = names.filter((n) => !defined(n));
   check(!missing.length, group + ` (${names.length})`, missing.length ? 'hilang: ' + missing.join(', ') : '');
 }
 
 /* ---------------- 5. the logic actually computes ---------------- */
-console.log('\nLogika murni');
+console.log('\nLogika murni (toko contoh dibuat di memori)');
 try {
-  const S = ev('S = seed()');
-  check(S.v === 1, 'seed() menghasilkan dokumen v1');
-  check(S.tx.length > 400, `seed() membuat riwayat 14 hari (${S.tx.length} transaksi)`);
-  check(S.shifts.length > 20 && S.shifts.every((s) => s.closeAt || !s.closeAt), `seed() membuat ${S.shifts.length} shift`);
-  check(S.sessions.length === 5, `seed() membuat ${S.sessions.length} sesi berjalan`);
-  check(S.catalog.store.length === 23 && S.catalog.service.length === 11, 'katalog kedua paket terisi');
-  check(S.ingredients.store.length === 15, `${S.ingredients.store.length} bahan baku + resep`);
+  const E = ev('emptyState()');
+  check(E.v === 1 && !E.staff.length && !E.catalog.store.length && !E.tx.length, 'emptyState(): toko kosong, tanpa data demo');
+  check(E.rates.ps.reguler === 0 && E.brand.store.qris === '', 'tarif 0 dan QRIS kosong sampai owner mengisi');
 
-  // pricing: pack price, promo, discount
-  const aqua = S.catalog.store.find((i) => i.name === 'Aqua 600ml');
-  check(ev('linePrice(S.catalog.store.find(i=>i.name==="Aqua 600ml"), 24)') === 84000, `harga pack: Aqua x24 = Rp ${ev('linePrice(S.catalog.store.find(i=>i.name==="Aqua 600ml"), 24)').toLocaleString('id-ID')} (harusnya 84.000)`);
-  check(ev('linePrice(S.catalog.store.find(i=>i.name==="Aqua 600ml"), 25)') === 88000, `harga pack + sisa: Aqua x25 = Rp ${ev('linePrice(S.catalog.store.find(i=>i.name==="Aqua 600ml"), 25)').toLocaleString('id-ID')}`);
-  const yog = S.catalog.store.find((i) => i.promo > 0);
-  check(ev('unitPrice(S.catalog.store.find(i=>i.promo>0))') < yog.price, `promo ${yog.promo}% diterapkan: ${yog.name} ${yog.price} -> ${ev('unitPrice(S.catalog.store.find(i=>i.promo>0))')}`);
-  const t1 = ev('totals([{itemId: S.catalog.store.find(i=>i.name==="Aqua 600ml").id, qty:2}], {type:"pct", val:10})');
+  ev(`S = emptyState(); applyDeviceDefaults(); migrate(S);
+    S.ingredients.store.push({ id: 'ing_kopi', name: 'Kopi', unit: 'g', stock: 1000, cost: 200, min: 100 },
+                             { id: 'ing_cup', name: 'Cup', unit: 'pcs', stock: 40, cost: 500, min: 10 });
+    S.catalog.store.push({ id: 'p_aqua', name: 'Aqua 600ml', cat: 'Minuman', price: 4000, packQty: 24, packPrice: 84000, promo: 0, min: 5, barcode: '899', fnb: false, emoji: '', img: '', stock: 100 },
+                         { id: 'p_yog', name: 'Yogurt', cat: 'Snack', price: 10000, packQty: 0, packPrice: 0, promo: 20, min: 0, barcode: '', fnb: false, emoji: '', img: '', stock: 10 },
+                         { id: 'p_kopi', name: 'Kopi Susu', cat: 'Kopi', price: 18000, packQty: 0, packPrice: 0, promo: 0, min: 0, barcode: '', fnb: true, emoji: '', img: '', stock: 0,
+                           recipe: [{ ingId: 'ing_kopi', qty: 18 }, { ingId: 'ing_cup', qty: 1 }] });`);
+
+  const lp = (q) => ev(`linePrice(itemById('p_aqua'), ${q})`);
+  check(lp(24) === 84000, `harga pack: Aqua x24 = Rp ${lp(24).toLocaleString('id-ID')} (harusnya 84.000)`);
+  check(lp(25) === 88000, `harga pack + sisa: Aqua x25 = Rp ${lp(25).toLocaleString('id-ID')} (harusnya 88.000)`);
+  check(ev(`unitPrice(itemById('p_yog'))`) === 8000, `promo 20%: Yogurt 10.000 -> ${ev(`unitPrice(itemById('p_yog'))`)}`);
+  const t1 = ev(`totals([{ itemId: 'p_aqua', qty: 2 }], { type: 'pct', val: 10 })`);
   check(t1.sub === 8000 && t1.disc === 800 && t1.total === 7200, `diskon 10%: sub ${t1.sub} disc ${t1.disc} total ${t1.total}`);
 
-  // recipe stock: a product with a recipe is limited by its ingredients
-  const kopi = S.catalog.store.find((i) => i.name === 'Kopi Susu Gula Aren');
-  const portions = ev('stockOf(S.catalog.store.find(i=>i.name==="Kopi Susu Gula Aren"))');
-  check(ev('hasRecipe(S.catalog.store.find(i=>i.name==="Kopi Susu Gula Aren"))') && portions > 0 && portions !== kopi.stock,
-    `stok resep dihitung dari bahan: ${kopi.name} = ${portions} porsi (field stock-nya ${kopi.stock}, diabaikan)`);
-  const need = ev('needsOf([{itemId: S.catalog.store.find(i=>i.name==="Kopi Susu Gula Aren").id, qty:3}])');
+  const portions = ev(`stockOf(itemById('p_kopi'))`);
+  check(portions === 40, `stok resep dari bahan: Kopi Susu = ${portions} porsi (cup 40, kopi 1000g/18g = 55)`);
+  const need = ev(`needsOf([{ itemId: 'p_kopi', qty: 3 }])`);
   check(need.ing_kopi === 54 && need.ing_cup === 3, `needsOf() 3 porsi: ${JSON.stringify(need)}`);
-  check(ev('recipeCost(S.catalog.store.find(i=>i.name==="Kopi Susu Gula Aren").recipe)') > 0, `HPP resep Rp ${ev('recipeCost(S.catalog.store.find(i=>i.name==="Kopi Susu Gula Aren").recipe)').toLocaleString('id-ID')}`);
+  check(ev(`recipeCost(itemById('p_kopi').recipe)`) === 4100, `HPP resep Rp ${ev(`recipeCost(itemById('p_kopi').recipe)`)}`);
+  check(ev(`guessEmoji('Es Teh Manis')`) !== '' , `guessEmoji(): "Es Teh Manis" -> ${ev(`guessEmoji('Es Teh Manis')`)}`);
 
-  // theme: a brand colour must produce a full set of CSS variables
   const vars = ev('themeVars({color:"#ea580c", style:"ambient", intensity:60, font:"modern"}, false)');
   check(Object.keys(vars).length > 10 && vars['--accent'], `themeVars() menghasilkan ${Object.keys(vars).length} variabel CSS`);
 
-  // migrate: an old document gets the new defaults without losing data
+  // sync: what this device changed is found, and a stock merge keeps both sides' sales
+  const scan = ev(`SY = freshSync('db_test'); scanLocal(false)`);
+  check(scan.rows.length === 5, `scanLocal(): 5 baris baru terdeteksi (${scan.rows.length})`);
+  ev(`for (const r of scanLocal(false).rows) { SY.rows[r.k] = r.h; if (r.rec.stock !== undefined) SY.stock[r.k] = r.rec.stock; }
+      for (const k of SYNC_DOCS) SY.docs[k] = hashOf(normDocC(k, S[k]));`);
+  check(ev('scanLocal(false).count') === 0, 'setelah terkirim: tidak ada perubahan tertunda');
+  ev(`itemById('p_aqua').stock = 97`);              // this till sold 3
+  const merged = ev(`resolveRow(CBY['product.store'], { ...itemById('p_aqua'), stock: 95 }, itemById('p_aqua'), 100)`);
+  check(merged && merged.stock === 92, `gabung stok: server 95 (till lain jual 5) + lokal -3 = ${merged && merged.stock} (harusnya 92)`);
+
   const migrated = ev(`(() => {
-    const old = { v: 1, tx: [], shifts: [], catalog: { store: [], service: [] }, staff: [], biz: { store: 'X', service: 'Y' } };
-    const keep = S; S = old; migrate(old); S = keep;
-    return { brand: !!old.brand, ingredients: !!old.ingredients, night: !!old.night };
+    const old = { v: 1, tx: [], shifts: [], catalog: { store: [], service: [] }, staff: [], biz: { store: 'X', service: 'Y' }, ownerPass: 'x' };
+    migrate(old);
+    return { brand: !!old.brand, ingredients: !!old.ingredients, pass: 'ownerPass' in old };
   })()`);
-  check(migrated.brand && migrated.ingredients && migrated.night, 'migrate() mengisi brand, bahan baku, jadwal tema');
+  check(migrated.brand && migrated.ingredients && !migrated.pass, 'migrate() mengisi default dan membuang ownerPass lama');
 } catch (e) {
   bad('logika murni gagal dijalankan', `${e.name}: ${e.message}\n       ${String(e.stack).split('\n')[1] || ''}`);
 }

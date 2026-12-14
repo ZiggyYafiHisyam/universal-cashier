@@ -28,7 +28,7 @@ const token = {
   set: (t) => { try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch (e) {} },
 };
 
-async function request(method, path, body, { timeout = 8000 } = {}) {
+async function request(method, path, body, { timeout = 10000 } = {}) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
   let res;
@@ -51,7 +51,8 @@ async function request(method, path, body, { timeout = 8000 } = {}) {
   let payload = null;
   try { payload = text ? JSON.parse(text) : null; } catch (e) { payload = { error: text }; }
   if (!res.ok) {
-    if (res.status === 401) token.set('');
+    // a wrong PIN / password at login is a 401 too: that must not sign this device out
+    if (res.status === 401 && !path.startsWith('/auth/') && path !== '/setup') token.set('');
     throw new ApiError(res.status, payload);
   }
   return payload;
@@ -65,32 +66,47 @@ const api = {
   del: (p, o) => request('DELETE', p, undefined, o),
 
   /* ---- named endpoints (see docs/API.md) ---- */
-  health: () => request('GET', '/health', undefined, { timeout: 3000 }),
+  health: () => request('GET', '/health', undefined, { timeout: 4000 }),
+
+  // before login: shop name, brand, cashier list, setup status
+  async publicInfo(o) {
+    const res = await api.get('/public', o);
+    // a 200 is not proof of talking to this API: a captive-portal hotspot
+    // answers with its own HTML. Treat anything else as "offline".
+    if (!res || typeof res !== 'object' || typeof res.dbId !== 'string' || typeof res.setup !== 'boolean') {
+      throw new ApiOffline(new Error('Jawaban /api/public bukan dari server Universal Cashier'));
+    }
+    return res;
+  },
+  setup: (body) => api.post('/setup', body, { timeout: 15000 }),
 
   // auth
-  loginCashier: (staffId, pin) => api.post('/auth/cashier', { staffId, pin }),
-  loginOwner: (password) => api.post('/auth/owner', { password }),
+  loginCashier: (staffId, pin) => api.post('/auth/cashier', { staffId, pin }, { timeout: 12000 }),
+  loginOwner: (password) => api.post('/auth/owner', { password }, { timeout: 12000 }),
   logout: () => api.post('/auth/logout'),
 
-  // whole-document state (the sync model this app uses — see docs/ARCHITECTURE.md)
-  // The shape is checked because a 200 is not proof of talking to this API:
-  // a captive-portal hotspot or a static-only deploy happily answers with
-  // its own HTML, and feeding that to the app would wipe the local state.
-  async pullState(o) {
-    const res = await api.get('/state', o);
-    if (!res || typeof res !== 'object' || typeof res.rev !== 'number' || !res.state || !res.state.catalog) {
+  // delta sync (06-sync.js, docs/ARCHITECTURE.md)
+  async pullState(since, dbId, o) {
+    const q = since === undefined || since === null ? '' : `?since=${since}&dbId=${encodeURIComponent(dbId || '')}`;
+    const res = await api.get('/state' + q, { timeout: 20000, ...o });
+    if (!res || typeof res !== 'object' || typeof res.version !== 'number' || (res.full && !res.state)) {
       throw new ApiOffline(new Error('Jawaban /api/state bukan dari server Universal Cashier'));
     }
     return res;
   },
-  pushState: (state, rev) => api.put('/state', { state, rev }),
+  pushState: (body) => api.patch('/state', body, { timeout: 30000 }),
 
-  // outbox flush: the operations a cashier performed while offline
+  // outbox flush: receipts for what a till did while offline
   flushOutbox: (ops) => api.post('/sync/outbox', { ops }),
 
-  // per-resource routes — not used by the current UI, there for when you
-  // move a screen off whole-document sync. Examples in docs/API.md.
+  // owner administration (needs a connection)
+  addStaff: (body) => api.post('/staff', body),
+  updateStaff: (id, body) => api.patch('/staff/' + encodeURIComponent(id), body),
+  deleteStaff: (id) => api.del('/staff/' + encodeURIComponent(id)),
+  changePassword: (current, password) => api.post('/settings/password', { current, password }, { timeout: 15000 }),
+  serverLogs: (q = '') => api.get('/logs/server' + (q ? '?' + q : '')),
+
+  // per-resource routes — not used by the current UI. Examples in docs/API.md.
   products: (pkg) => api.get('/products?pkg=' + pkg),
   transactions: (q = '') => api.get('/transactions' + (q ? '?' + q : '')),
-  serverLogs: (q = '') => api.get('/logs' + (q ? '?' + q : '')),
 };

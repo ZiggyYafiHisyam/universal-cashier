@@ -26,7 +26,7 @@ function historyPage() {
       <td><span class="badge">${t.method === 'cash' ? 'Tunai' : 'QRIS'}</span></td>
       <td class="r"><b class="money">${rp(t.total)}</b></td>
       <td>${t.status === 'paid' ? '<span class="badge ok">Lunas</span>' : t.status === 'voided' ? '<span class="badge danger">Void</span>' : '<span class="badge warn">Menunggu Owner</span>'}</td>
-      <td>${t.synced ? '<span class="small" style="color:var(--ok)">✓</span>' : `<span class="small" style="color:var(--warn)">${isOnline() ? 'mengirim' : 'antre'}</span>`}</td>
+      <td>${txSynced(t) ? '<span class="small" style="color:var(--ok)">✓</span>' : `<span class="small" style="color:var(--warn)">${isOnline() ? 'mengirim' : 'antre'}</span>`}</td>
       <td class="r" style="white-space:nowrap"><button class="btn sm" onclick="showReceipt('${t.id}')">Struk</button> ${t.status === 'paid' && !isOwner() ? `<button class="btn sm danger" onclick="reqVoid('${t.id}')">Ajukan void</button>` : ''}</td>
     </tr>`).join('') : `<tr><td colspan="8" class="empty">Belum ada transaksi.</td></tr>`}
     </tbody></table></div>`;

@@ -14,7 +14,7 @@ function posPage() {
       <div class="scan">${ic('scan')}<input class="in" id="scan" placeholder="Scan barcode atau cari produk…  (Enter untuk tambah)" value="${esc(UI.search)}" oninput="UI.search=this.value;paintProds()" onkeydown="scanKey(event)" autocomplete="off"></div>
       <div class="cats">${cats.map((c) => `<button class="chip ${UI.cat === c ? 'on' : ''}" onclick="UI.cat='${esc(c)}';renderPage()">${esc(c)}</button>`).join('')}</div>
       <div class="prods" id="prods">${prodsHTML()}</div>
-      <p class="small faint mt">Tip demo: ketik barcode <code>8886008101053</code> lalu Enter (sama seperti scanner USB). Item bertanda “Varian” membuka pilihan Panas/Es, gula, dan catatan.</p>
+      <p class="small faint mt">Scanner barcode USB langsung bekerja di kolom cari (ketik kode lalu Enter). Item bertanda “Varian” membuka pilihan Panas/Es, gula, dan catatan.</p>
     </div>
     <div class="card cart" id="cart">${cartHTML()}</div>
   </div>`;
@@ -22,6 +22,7 @@ function posPage() {
 function prodsHTML() {
   const q = UI.search.trim().toLowerCase();
   const list = items().filter((i) => (UI.cat === 'Semua' || i.cat === UI.cat) && (!q || i.name.toLowerCase().includes(q) || i.barcode.includes(q)));
+  if (!items().length) return `<div class="empty" style="grid-column:1/-1">Belum ada produk di ${S.pkg === 'store' ? 'Store' : 'Service'} Package.<br><span class="small">${isOwner() ? 'Tambah di menu Produk & Harga.' : 'Owner menambahkannya di menu Produk & Harga.'}</span></div>`;
   if (!list.length) return `<div class="empty" style="grid-column:1/-1">Produk tidak ditemukan.</div>`;
   return list.map((i) => {
     const stk = stockOf(i), out = stk <= 0, low = !out && stk <= i.min;

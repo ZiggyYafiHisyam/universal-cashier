@@ -1,17 +1,18 @@
 /* ====================================================================
-   /api/sync — what a till did while it was offline.
+   /api/sync — receipts for what a till did while it was offline.
 
    POST /api/sync/outbox  <- { ops: [{ id, type, ref, at, by, pkg }] }
-                          -> { accepted: [id], rev }
+                          -> { accepted: [id] }
 
-   The ops are receipts, not commands: the state document pushed just
-   before them already contains the data. What this endpoint adds is the
-   audit trail — the owner's Activity Log ends up showing when each sale
-   actually happened and when it reached the server, which is exactly
-   what you want to see after a power cut.
+   The data itself already arrived through PATCH /api/state. What this
+   adds is the audit trail for work done OFFLINE: the owner's Activity
+   Log shows when a sale really happened and that it reached the server
+   later, which is what you want to see after a power or internet cut.
+   Ops that were sent within a minute are acknowledged without a log
+   line, so the log is not flooded with one entry per sale.
 
-   It is idempotent: an op id already recorded is accepted again without
-   being written twice, so a till that retries after a timeout is safe.
+   Idempotent: the log entry id is derived from the op id, so a till that
+   retries after a timeout does not create duplicates.
    ==================================================================== */
 import { Router } from 'express';
 import { db } from '../db/index.js';
@@ -20,53 +21,40 @@ import { recordAudit } from '../middleware/auditLog.js';
 
 export const syncRoutes = Router();
 
-const seen = new Set();          // op ids handled since the server started
-
 const LABEL = {
-  tx: 'Transaksi tersinkron',
-  shift: 'Shift tersinkron',
-  session: 'Sesi tersinkron',
-  request: 'Permintaan void tersinkron',
+  tx: 'Transaksi offline tersinkron',
+  shift: 'Shift offline tersinkron',
+  session: 'Sesi offline tersinkron',
+  request: 'Permintaan offline tersinkron',
 };
 
 syncRoutes.post('/outbox', wrap(async (req, res) => {
   const ops = req.body.ops;
   if (!Array.isArray(ops)) throw ApiError.badRequest('ops harus berupa array');
-  if (ops.length > 500) throw ApiError.badRequest('Terlalu banyak ops dalam satu kiriman (maks 500)');
+  if (ops.length > 1000) throw ApiError.badRequest('Terlalu banyak ops dalam satu kiriman (maks 1000)');
 
   const accepted = [];
+  let logged = 0;
   for (const op of ops) {
-    if (!op || !op.id) continue;
+    if (!op || typeof op.id !== 'string' || op.id.length > 80) continue;
     accepted.push(op.id);
-    if (seen.has(op.id)) continue;
-    seen.add(op.id);
-
-    // mark the matching transaction as synced
-    if (op.type === 'tx') {
-      db.write((d) => { const t = d.tx.find((x) => x.id === op.ref); if (t) t.synced = true; });
-    }
-
-    const delayed = op.at && Date.now() - op.at > 60_000;
-    recordAudit({
-      action: LABEL[op.type] || 'Sinkron',
-      detail: `${op.ref}${delayed ? ` (dibuat ${new Date(op.at).toLocaleString('id-ID')}, offline)` : ''}`,
-      who: op.by || 'Sistem',
-      pkg: op.pkg || 'store',
+    const delayed = Number(op.at) && Date.now() - Number(op.at) > 60_000;
+    if (!delayed) continue;
+    const ref = String(op.ref ?? '').slice(0, 80);
+    const t = op.type === 'tx' ? db.data.tx.find((x) => x.id === ref) : null;
+    const entry = recordAudit({
+      id: 'lg_ob_' + op.id,
+      action: LABEL[op.type] || 'Data offline tersinkron',
+      detail: `${t ? t.code : ref} · dibuat ${new Date(Number(op.at)).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })}`,
+      who: String(op.by || 'Sistem').slice(0, 40),
+      pkg: op.pkg === 'service' ? 'service' : 'store',
     });
+    if (entry) logged++;
   }
-
-  if (seen.size > 5000) seen.clear();          // keep the dedupe set bounded
-
-  req.log.info('outbox diterima', { ops: ops.length, accepted: accepted.length });
-  res.json({ accepted, rev: db.rev });
+  if (logged) req.log.info('antrean offline diterima', { ops: ops.length, logged });
+  res.json({ accepted });
 }));
 
-/* What the server thinks the sync situation is. Handy when a till
-   insists it is out of date. */
 syncRoutes.get('/status', (req, res) => {
-  res.json({
-    rev: db.rev,
-    serverTime: Date.now(),
-    opsSeenSinceBoot: seen.size,
-  });
+  res.json({ version: db.version, dbId: db.dbId, serverTime: Date.now() });
 });

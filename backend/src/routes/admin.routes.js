@@ -2,8 +2,8 @@
    /api/staff, /api/settings, /api/logs — owner administration.
 
    GET    /api/staff                        (PINs never leave the server)
-   POST   /api/staff            owner
-   PATCH  /api/staff/:id        owner
+   POST   /api/staff            owner      { name, pin, active }
+   PATCH  /api/staff/:id        owner      { name?, pin?, active? }
    DELETE /api/staff/:id        owner  (refused mid-shift)
 
    GET    /api/settings                     business name, brand, rates, happy hour
@@ -12,45 +12,40 @@
    POST   /api/settings/password    owner   change the owner password
 
    GET    /api/logs?pkg=store&q=void&limit=100     the owner's Activity Log
-   GET    /api/logs/server?lines=200               today's HTTP log file
+   GET    /api/logs/server?level=&q=&limit=200      the request log (owner)
    ==================================================================== */
-import fs from 'node:fs';
-import path from 'node:path';
 import { Router } from 'express';
 import { db } from '../db/index.js';
-import { config } from '../config.js';
 import { ApiError, wrap } from '../lib/errors.js';
 import { uid } from '../lib/ids.js';
-import { requireOwner } from '../middleware/auth.js';
-import { requirePackage, pick, requireFields, PACKAGES, STAFF_FIELDS } from '../db/schema.js';
+import { hashSecret, verifySecret, isValidPin, isValidPassword } from '../lib/secrets.js';
+import { requireOwner, issueToken } from '../middleware/auth.js';
+import { requirePackage, pick, requireFields, PACKAGES } from '../db/schema.js';
+import { publicStaff, cleanDoc } from '../services/state.service.js';
 
 export const staffRoutes = Router();
 export const settingsRoutes = Router();
 export const logRoutes = Router();
 
 /* ---------------- staff ---------------- */
-/* A PIN is a credential: it is checked by POST /api/auth/cashier and is
-   never included in a response, not even for the owner. */
-const publicStaff = (s) => ({ id: s.id, name: s.name, active: s.active, hasPin: !!s.pin });
+/* A PIN is a credential: it is stored hashed, checked by
+   POST /api/auth/cashier, and never included in a response. */
+const onShift = (st) => db.data.shifts.some((sh) => !sh.closeAt && sh.cashier === st.name);
+const cleanName = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
+const nameTaken = (name, exceptId) => db.data.staff.some((s) => s.id !== exceptId && s.name.toLowerCase() === name.toLowerCase());
 
 staffRoutes.get('/', wrap(async (req, res) => {
-  res.json({
-    rows: db.data.staff.map((s) => ({
-      ...publicStaff(s),
-      onShift: db.data.shifts.some((sh) => !sh.closeAt && sh.cashier === s.name),
-    })),
-  });
+  res.json({ rows: db.data.staff.map((s) => ({ ...publicStaff(s), onShift: onShift(s) })) });
 }));
 
 staffRoutes.post('/', requireOwner, wrap(async (req, res) => {
   requireFields(req.body, ['name', 'pin']);
-  const pin = String(req.body.pin);
-  if (!/^\d{4,6}$/.test(pin)) throw ApiError.badRequest('PIN harus 4-6 angka');
-  if (db.data.staff.some((s) => s.name.toLowerCase() === String(req.body.name).toLowerCase())) {
-    throw ApiError.conflict('Sudah ada kasir dengan nama itu');
-  }
-  const st = { id: uid('c'), name: String(req.body.name), pin, active: req.body.active !== false };
-  db.write((d) => { d.staff.push(st); });
+  const name = cleanName(req.body.name);
+  if (!name) throw ApiError.badRequest('Nama wajib diisi');
+  if (!isValidPin(req.body.pin)) throw ApiError.badRequest('PIN harus 4-6 angka');
+  if (nameTaken(name)) throw ApiError.conflict('Sudah ada kasir dengan nama itu');
+  const st = { id: uid('c'), name, pinHash: await hashSecret(String(req.body.pin)), active: req.body.active !== false, gen: 0 };
+  db.data.staff.push(st);
   res.locals.audit = { action: 'Tambah kasir', detail: st.name };
   res.status(201).json(publicStaff(st));
 }));
@@ -58,23 +53,39 @@ staffRoutes.post('/', requireOwner, wrap(async (req, res) => {
 staffRoutes.patch('/:id', requireOwner, wrap(async (req, res) => {
   const st = db.data.staff.find((s) => s.id === req.params.id);
   if (!st) throw ApiError.notFound('Kasir tidak ditemukan');
-  const patch = pick(req.body, STAFF_FIELDS);
-  if (patch.pin !== undefined && !/^\d{4,6}$/.test(String(patch.pin))) throw ApiError.badRequest('PIN harus 4-6 angka');
-  if (patch.active === false && db.data.shifts.some((sh) => !sh.closeAt && sh.cashier === st.name)) {
-    throw ApiError.conflict('Kasir sedang shift — tutup shiftnya dulu');
+  const notes = [];
+  if (req.body.name !== undefined) {
+    const name = cleanName(req.body.name);
+    if (!name) throw ApiError.badRequest('Nama wajib diisi');
+    if (name !== st.name) {
+      if (onShift(st)) throw ApiError.conflict('Kasir sedang shift — nama tidak bisa diubah');
+      if (nameTaken(name, st.id)) throw ApiError.conflict('Sudah ada kasir dengan nama itu');
+      notes.push(`nama ${st.name} → ${name}`);
+      st.name = name;
+    }
   }
-  db.write(() => { Object.assign(st, patch); });
-  res.locals.audit = { action: 'Ubah kasir', detail: `${st.name}${patch.pin ? ' (PIN diganti)' : ''}${patch.active === false ? ' (nonaktif)' : ''}` };
+  if (req.body.pin !== undefined && req.body.pin !== '') {
+    if (!isValidPin(req.body.pin)) throw ApiError.badRequest('PIN harus 4-6 angka');
+    st.pinHash = await hashSecret(String(req.body.pin));
+    st.gen = (st.gen || 0) + 1;            // logs out every device using the old PIN
+    st.fails = 0; st.lockUntil = 0; st.locks = 0;
+    notes.push('PIN diganti');
+  }
+  if (req.body.active !== undefined && !!req.body.active !== (st.active !== false)) {
+    if (!req.body.active && onShift(st)) throw ApiError.conflict('Kasir sedang shift — tutup shiftnya dulu');
+    st.active = !!req.body.active;
+    if (!st.active) st.gen = (st.gen || 0) + 1;
+    notes.push(st.active ? 'diaktifkan' : 'dinonaktifkan');
+  }
+  res.locals.audit = { action: 'Ubah kasir', detail: `${st.name}${notes.length ? ' (' + notes.join(', ') + ')' : ''}` };
   res.json(publicStaff(st));
 }));
 
 staffRoutes.delete('/:id', requireOwner, wrap(async (req, res) => {
   const st = db.data.staff.find((s) => s.id === req.params.id);
   if (!st) throw ApiError.notFound('Kasir tidak ditemukan');
-  if (db.data.shifts.some((sh) => !sh.closeAt && sh.cashier === st.name)) {
-    throw ApiError.conflict('Kasir sedang shift');
-  }
-  db.write((d) => { d.staff = d.staff.filter((x) => x.id !== st.id); });
+  if (onShift(st)) throw ApiError.conflict('Kasir sedang shift');
+  db.data.staff = db.data.staff.filter((x) => x.id !== st.id);
   res.locals.audit = { action: 'Hapus kasir', detail: st.name };
   res.json({ ok: true, id: st.id });
 }));
@@ -106,27 +117,29 @@ settingsRoutes.patch('/', requireOwner, wrap(async (req, res) => {
 settingsRoutes.put('/brand/:pkg', requireOwner, wrap(async (req, res) => {
   const pkg = requirePackage(req.params.pkg);
   if (!req.body || typeof req.body !== 'object') throw ApiError.badRequest('Body brand tidak valid');
-  // a base64 logo can be large; keep it inside something sane
-  if (req.body.logo && String(req.body.logo).length > 400_000) throw ApiError.badRequest('Logo terlalu besar (maks ~300KB setelah diperkecil)');
-  db.write((d) => { d.brand[pkg] = { ...d.brand[pkg], ...req.body }; });
+  // same checks as a synced brand doc (image type and size)
+  const next = cleanDoc('brand', { ...db.data.brand, [pkg]: { ...db.data.brand[pkg], ...req.body } });
+  db.write((d) => { d.brand[pkg] = next[pkg]; });
   res.locals.audit = { action: 'Ubah brand', detail: `Paket ${pkg}`, pkg };
   res.json(db.data.brand[pkg]);
 }));
 
 settingsRoutes.post('/password', requireOwner, wrap(async (req, res) => {
-  requireFields(req.body, ['password']);
-  const next = String(req.body.password);
-  if (next.length < 6) throw ApiError.badRequest('Password minimal 6 karakter');
-  db.write((d) => { d.ownerPass = next; });
-  res.locals.audit = { action: 'Ganti password owner', detail: '' };
+  requireFields(req.body, ['current', 'password']);
+  const a = db.data.auth;
+  if (!(await verifySecret(a.ownerHash, String(req.body.current)))) throw new ApiError(400, 'Password lama salah');
+  if (!isValidPassword(req.body.password)) throw ApiError.badRequest('Password baru minimal 8 karakter');
+  a.ownerHash = await hashSecret(req.body.password);
+  a.gen = (a.gen || 0) + 1;                  // every other owner session is logged out
+  res.locals.audit = { action: 'Ganti password owner', detail: 'Sesi owner lain otomatis keluar', who: 'Owner' };
   req.log.warn('password owner diganti', { ip: req.ip });
-  res.json({ ok: true });
+  res.json({ ok: true, token: issueToken({ role: 'owner', name: 'Owner', gen: a.gen }) });
 }));
 
 /* ---------------- logs ----------------
    Two different logs, see middleware/auditLog.js for why.
    /api/logs         business activity, from the database
-   /api/logs/server  technical HTTP log, from backend/logs/*.log         */
+   /api/logs/server  technical request log, from the database          */
 logRoutes.get('/', wrap(async (req, res) => {
   let rows = db.data.logs;
   if (req.query.pkg && PACKAGES.includes(req.query.pkg)) rows = rows.filter((l) => l.pkg === req.query.pkg);
@@ -140,13 +153,12 @@ logRoutes.get('/', wrap(async (req, res) => {
 }));
 
 logRoutes.get('/server', requireOwner, wrap(async (req, res) => {
-  const day = String(req.query.day || new Date().toISOString().slice(0, 10));
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw ApiError.badRequest('day harus YYYY-MM-DD');
-  const file = path.join(config.log.dir, `app-${day}.log`);
-  if (!fs.existsSync(file)) throw ApiError.notFound(`Tidak ada log untuk ${day}`);
-
-  const lines = Math.min(parseInt(req.query.lines, 10) || 200, 2000);
-  const all = fs.readFileSync(file, 'utf8').trim().split('\n');
-  const tail = all.slice(-lines).map((l) => { try { return JSON.parse(l); } catch (e) { return { raw: l }; } });
-  res.json({ day, file: path.basename(file), totalLines: all.length, rows: tail });
+  const level = ['info', 'warn', 'error'].includes(req.query.level) ? req.query.level : '';
+  const rows = await db.readServerLogs({
+    limit: Math.min(parseInt(req.query.limit, 10) || 200, 1000),
+    level,
+    q: String(req.query.q || '').slice(0, 100),
+    before: parseInt(req.query.before, 10) || null,
+  });
+  res.json({ rows });
 }));

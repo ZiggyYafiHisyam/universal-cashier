@@ -12,13 +12,17 @@
 
    Set LOG_BODIES=true in .env to also log request bodies while
    debugging. Passwords and PINs are redacted either way.
+
+   This is the CONSOLE line (on Vercel: the function logs). The copy kept
+   in the database (uc_server_log) is written by dbSession.js, before the
+   response leaves, so it survives a serverless function being frozen.
    ==================================================================== */
 import { config } from '../config.js';
 
-const REDACT = new Set(['pin', 'password', 'ownerPass', 'token', 'authorization', 'secret']);
+const REDACT = new Set(['pin', 'password', 'current', 'code', 'ownerPass', 'token', 'authorization', 'secret']);
 
 /* Replace sensitive values, and never log a whole 500KB state document. */
-function safeBody(body) {
+export function safeBody(body) {
   if (!body || typeof body !== 'object') return undefined;
   const out = {};
   for (const [k, v] of Object.entries(body)) {

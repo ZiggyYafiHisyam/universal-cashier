@@ -18,6 +18,8 @@ const navList = () => isOwner() ? NAV.owner.filter((n) => n[0] !== 'ingr' || S.p
 function render() {
   if (IS_DISPLAY) { renderDisplay(); return; }
   applyTheme();
+  if (PUB && PUB.setup === false) { renderSetup(); return; }
+  if (S.session && !hasToken()) S.session = null;          // signed out elsewhere / token gone
   if (!S.session) { renderLogin(); return; }
   if (S.session.role === 'cashier' && !activeShift()) { S.session = null; save(); renderLogin(); return; }
   if (S.session.role === 'cashier' && activeShift().pkg !== S.pkg) { S.pkg = activeShift().pkg; save(); }
@@ -29,14 +31,14 @@ function render() {
     <aside class="side">
       <div class="brand">${logoHTML()}<div><b>${esc(bizName())}</b><span class="small muted">${S.pkg === 'store' ? 'Store Package' : 'Service Package'}</span></div></div>
       ${list.map(([k, label, icon]) => `<button class="nav ${UI.page === k ? 'on' : ''}" onclick="go('${k}')">${ic(icon)}<span>${label}</span>${k === 'approvals' && pend ? `<span class="badge warn">${pend}</span>` : ''}</button>`).join('')}
-      <div class="foot muted">${u.role === 'owner' ? 'Masuk sebagai <b>Owner</b>' : `Shift <b>${esc(u.name)}</b> sejak ${hm(activeShift()?.openAt)}`}<br><span class="faint">Mockup v0.1 · data lokal</span></div>
+      <div class="foot muted">${u.role === 'owner' ? 'Masuk sebagai <b>Owner</b>' : `Shift <b>${esc(u.name)}</b> sejak ${hm(activeShift()?.openAt)}`}<br><span class="faint">Universal Cashier v${APP_VERSION}</span></div>
     </aside>
     <main class="main">
       <header class="top">
         <h1 id="ptitle">${TITLES[UI.page]}</h1>
         <span class="badge">${S.pkg === 'store' ? 'Store' : 'Service'}</span>
         <div class="grow"></div>
-        <button id="sync" class="sync" onclick="toggleOnline()" title="Klik untuk simulasi online/offline"></button>
+        <button id="sync" class="sync" onclick="toggleOnline()" title="Status sinkron ke server · klik untuk mode offline manual / sinkron sekarang"></button>
         <span class="clock" id="clock"></span>
         ${u.role === 'cashier' ? `<button class="btn ghost icon" onclick="openDisplay()" title="Buka layar pelanggan (layar kedua)" aria-label="Layar pelanggan">${ic('screen')}</button>` : ''}
         <button class="btn ghost icon" onclick="toggleTheme()" title="Ganti tema" aria-label="Ganti tema">${ic(currentTheme() === 'dark' ? 'sun' : 'moon')}</button>

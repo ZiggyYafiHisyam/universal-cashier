@@ -20,17 +20,18 @@ function paintPayment() {
       <div class="field mt"><label class="lbl" for="recv">Uang diterima</label><input class="in" id="recv" style="height:46px;font-size:18px" inputmode="numeric" autofocus oninput="payCalc()" onkeydown="if(event.key==='Enter')confirmPayment()" value="${p.recv || ''}"></div>
       <div class="row wrap">${quick.map((v) => `<button class="chip" onclick="$('recv').value=${v};payCalc()">${v === total ? 'Uang pas' : rp(v)}</button>`).join('')}</div>
       <div class="row between mt"><span class="muted">Kembalian</span><b class="money" id="change" style="font-size:20px">—</b></div>` : `
-      <div class="mt" style="text-align:center">${qrSVG(p.total)}<div class="small muted mt">QRIS statis · nominal harus <b>${rp(total)}</b></div>
+      <div class="mt" style="text-align:center">${qrisHTML()}<div class="small muted mt">QRIS statis · nominal harus <b>${rp(total)}</b></div>
       <div class="note mt small" style="text-align:left">Cek notifikasi di aplikasi merchant sebelum konfirmasi. Tetap bisa dipakai saat internet kasir mati.</div></div>`}`,
     `<button class="btn" onclick="closeModal()">Batal</button><button class="btn primary" id="payBtn" onclick="confirmPayment()">${p.method === 'cash' ? 'Selesaikan' : 'Sudah masuk di aplikasi merchant'}</button>`);
   if (p.method === 'cash') payCalc(); else dispPay();
 }
 function payCalc() { const v = num($('recv').value); UI.pay.recv = v; dispPay(); const ch = v - UI.pay.total; const el = $('change'); el.textContent = v ? (ch >= 0 ? rp(ch) : 'Kurang ' + rp(-ch)) : '—'; el.style.color = v && ch < 0 ? 'var(--danger)' : ''; $('payBtn').disabled = !(v >= UI.pay.total); }
-function qrSVG(seedN) {
-  const R = rng(seedN + 7), n = 25, c = 160 / n; let cells = '';
-  const finder = (x, y) => `<rect x="${x * c}" y="${y * c}" width="${7 * c}" height="${7 * c}" fill="#111"/><rect x="${(x + 1) * c}" y="${(y + 1) * c}" width="${5 * c}" height="${5 * c}" fill="#fff"/><rect x="${(x + 2) * c}" y="${(y + 2) * c}" width="${3 * c}" height="${3 * c}" fill="#111"/>`;
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const inF = (x < 8 && y < 8) || (x > n - 9 && y < 8) || (x < 8 && y > n - 9); if (!inF && R() < .48) cells += `<rect x="${x * c}" y="${y * c}" width="${c}" height="${c}" fill="#111"/>`; }
-  return `<svg class="qr" viewBox="0 0 160 160" role="img" aria-label="Kode QRIS contoh">${cells}${finder(0, 0)}${finder(n - 7, 0)}${finder(0, n - 7)}</svg>`;
+/* The shop's own static QRIS (Pengaturan → Brand). Without one, say so
+   instead of drawing a QR that nobody can pay into. */
+function qrisHTML() {
+  const q = brand().qris;
+  if (q) return `<img class="qr" src="${esc(q)}" alt="Kode QRIS ${esc(bizName())}">`;
+  return `<div class="note small" style="text-align:left">Gambar QRIS belum diatur. ${isOwner() ? 'Unggah di Pengaturan → Brand & Tampilan.' : 'Minta Owner mengunggahnya di Pengaturan.'} Pelanggan tetap bisa scan dari stiker QRIS toko.</div>`;
 }
 function confirmPayment() {
   const p = UI.pay; if (!p) return;
@@ -43,7 +44,7 @@ function confirmPayment() {
   const t = Date.now();
   const tx = { id: uid('tx'), code: nextCode(p.method, t), at: t, pkg: S.pkg, shiftId: sh.id, cashier: S.session.name, kind: p.kind,
     lines: p.lines.map((l) => ({ itemId: l.itemId, name: l.name, qty: l.qty, price: l.itemId ? unitPrice(itemById(l.itemId)) : l.price, total: lineTotal(l), mods: l.mods || '', note: l.note || '', fnb: !!l.fnb })),
-    sub: p.sub, disc: p.disc, total: p.total, method: p.method, paid: p.method === 'cash' ? p.recv : p.total, status: 'paid', synced: false,
+    sub: p.sub, disc: p.disc, total: p.total, method: p.method, paid: p.method === 'cash' ? p.recv : p.total, status: 'paid',
     orderType: p.kind === 'sale' && items().some((i) => i.fnb) && S.pkg === 'store' ? UI.orderType : '', table: p.kind === 'sale' ? UI.table : '', station: p.station || '', minutes: p.minutes || 0 };
   // automatic stock sync (sale lines only; tab items were deducted when added)
   // recipe items deduct their ingredients; the exact moves are kept so a void returns the same amounts
@@ -87,7 +88,7 @@ function showReceipt(txId, change = null) {
   const hasK = tx.lines.some((l) => l.fnb) && tx.pkg === 'store';
   modal(change !== null ? 'Transaksi berhasil' : 'Struk ' + tx.code, `
     ${change !== null && tx.method === 'cash' ? `<div class="note" style="text-align:center;margin-bottom:12px">Kembalian <b class="money" style="font-size:22px;display:block;color:var(--text)">${rp(change)}</b></div>` : ''}
-    ${receiptHTML(tx)}<p class="small muted" style="text-align:center">${tx.kind === 'sale' ? 'Stok sudah dikurangi otomatis.' : ''} ${tx.synced ? 'Tersinkron ke cloud.' : isOnline() ? 'Menyinkron…' : 'Tersimpan lokal, sinkron saat online.'}</p>`,
+    ${receiptHTML(tx)}<p class="small muted" style="text-align:center">${tx.kind === 'sale' ? 'Stok sudah dikurangi otomatis.' : ''} ${isOnline() && hasToken() ? 'Tersimpan, dikirim ke server.' : 'Tersimpan di perangkat, dikirim saat online.'}</p>`,
     `${hasK ? `<button class="btn" onclick="printHTML(receiptHTML(S.tx.find(t=>t.id==='${tx.id}'),true))">Cetak slip dapur</button>` : ''}<button class="btn" onclick="printHTML(receiptHTML(S.tx.find(t=>t.id==='${tx.id}')))">Cetak struk</button><button class="btn primary" onclick="closeModal()" autofocus>Selesai</button>`);
 }
 function printHTML(html) { $('print-area').innerHTML = html; window.print(); setTimeout(() => { $('print-area').innerHTML = ''; }, 500); }

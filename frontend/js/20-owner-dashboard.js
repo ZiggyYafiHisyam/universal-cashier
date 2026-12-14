@@ -26,7 +26,7 @@ function dashPage() {
   const svc = S.pkg === 'service';
   const activeN = svc ? S.sessions.length : 0, usable = S.stations.filter((s) => !s.maint).length;
   const rentalRev = svc ? today.filter((t) => t.kind === 'rental').reduce((a, t) => a + t.lines.filter((l) => !l.itemId).reduce((x, l) => x + l.total, 0), 0) : 0;
-  return `
+  return gettingStarted() + `
     <div class="grid g4">
       <div class="card kpi"><div class="small muted">Omset hari ini</div><div class="v">${rp(omset)}</div><div class="s">${yest ? `${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}% vs kemarin jam yang sama` : 'Belum ada pembanding'}</div></div>
       <div class="card kpi"><div class="small muted">Transaksi</div><div class="v">${today.length}</div><div class="s">Rata-rata ${rp(today.length ? omset / today.length : 0)}</div></div>
@@ -63,3 +63,20 @@ function shiftTable(list) {
 }
 function verifyShift(id) { const s = S.shifts.find((x) => x.id === id); s.verified = true; s.verifiedAt = Date.now(); log('Verifikasi tutup shift', `Shift ${s.cashier} ${dshort(s.openAt)} — selisih ${rp(s.variance)}`); save(); renderPage(); toast('Tutup shift diverifikasi', 'ok'); }
 
+/* Cold start: a short checklist until the basics exist. Disappears once done. */
+function gettingStarted() {
+  const svc = S.pkg === 'service';
+  const steps = [
+    [items().length > 0, svc ? 'Tambah menu snack & minuman' : 'Tambah produk & harga', 'products'],
+    ...(svc ? [
+      [S.stations.length > 0, 'Tambah stasiun PS / meja biliar', 'products'],
+      [['ps', 'billiard'].some((k) => S.rates[k].reguler || S.rates[k].vip), 'Atur tarif per jam', 'products'],
+    ] : []),
+    [S.staff.some((s) => s.active), 'Tambah kasir + PIN', 'staff'],
+    [!!brand().qris, 'Unggah gambar QRIS toko', 'settings'],
+  ];
+  if (steps.every((x) => x[0])) return '';
+  const done = steps.filter((x) => x[0]).length;
+  return `<div class="card mb"><div class="card-h"><h2>Mulai di sini</h2><span class="small muted">${done}/${steps.length} selesai · ${svc ? 'Service' : 'Store'} Package</span></div>
+    <div class="col">${steps.map(([ok, label, page]) => `<button class="row between nav-step" style="text-align:left;padding:8px 0;background:none;border:0;border-bottom:1px solid var(--border);color:inherit;cursor:pointer" onclick="go('${page}')"><span>${ok ? '✅' : '⬜'} ${label}</span><span class="small muted">${ok ? 'Selesai' : 'Buka →'}</span></button>`).join('')}</div></div>`;
+}

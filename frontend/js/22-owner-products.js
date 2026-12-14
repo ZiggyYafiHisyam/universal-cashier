@@ -22,6 +22,7 @@ function productsPage() {
 }
 function prodRows() {
   const q = UI.prodQ.toLowerCase();
+  if (!items().length) return `<tr><td colspan="8"><div class="empty">Belum ada produk. Klik <b>+ Produk</b> untuk menambah yang pertama.</div></td></tr>`;
   return items().filter((i) => !q || i.name.toLowerCase().includes(q)).map((i) => `<tr><td><b>${i.img ? `<img src="${esc(i.img)}" alt="" style="width:22px;height:22px;border-radius:5px;object-fit:cover;vertical-align:-6px;margin-right:6px">` : i.emoji ? esc(i.emoji) + ' ' : ''}${esc(i.name)}</b>${i.fnb ? ' <span class="badge">Varian</span>' : ''}</td><td class="muted">${esc(i.cat)}</td><td class="r money">${rp(i.price)}</td><td class="small">${i.packQty ? `${i.packQty} pcs = ${rp(i.packPrice)}` : '—'}</td><td>${i.promo ? `<span class="badge info">-${i.promo}%</span>` : '—'}</td><td class="r num">${stockOf(i)}${hasRecipe(i) ? ' <span class="badge" title="Stok dihitung dari bahan baku">Resep</span>' : ''}</td><td class="small num muted">${i.barcode || '—'}</td><td class="r"><button class="btn sm" onclick="editProduct('${i.id}')">Ubah</button></td></tr>`).join('');
 }
 function editProduct(id) {
@@ -83,7 +84,7 @@ function paintRecipeCost() {
 }
 function saveProduct(id) {
   const name = $('p-name').value.trim(); if (!name) { toast('Nama wajib', 'warn'); return; }
-  const data = { name, cat: $('p-cat').value.trim() || 'Umum', price: num($('p-price').value), packQty: num($('p-pq').value), packPrice: num($('p-pp').value), promo: Math.min(90, num($('p-promo').value)), min: num($('p-min').value), barcode: $('p-bc').value.trim(), fnb: $('p-fnb').checked, emoji: $('p-emoji').value.trim(), img: UI.pimg || '' };
+  const data = { name, cat: $('p-cat').value.trim() || 'Umum', price: num($('p-price').value), packQty: num($('p-pq').value), packPrice: num($('p-pp').value), promo: Math.min(90, num($('p-promo').value)), min: num($('p-min').value), barcode: $('p-bc').value.trim(), fnb: $('p-fnb').checked, emoji: $('p-emoji').value.trim() || (UI.pimg ? '' : guessEmoji(name)), img: UI.pimg || '' };
   if (data.packQty && !data.packPrice) { toast('Isi harga pack', 'warn'); return; }
   if (data.barcode && items().some((x) => x.barcode === data.barcode && x.id !== id)) { toast('Barcode sudah dipakai produk lain', 'warn'); return; }
   if (S.pkg === 'store') {
