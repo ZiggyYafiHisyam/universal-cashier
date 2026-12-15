@@ -74,6 +74,9 @@ export const config = {
   auth: {
     secret: str('AUTH_SECRET', ''),
     ttlMs: int('TOKEN_TTL_HOURS', 14) * 3600_000,
+    // owner login with "Ingat perangkat ini": stays signed in this long
+    // (still revoked at once by a password change)
+    ownerRememberMs: int('OWNER_REMEMBER_DAYS', 30) * 86_400_000,
     // wrong PINs / passwords before a temporary lock
     maxFails: int('AUTH_MAX_FAILS', 5),
     lockMs: int('AUTH_LOCK_MINUTES', 5) * 60_000,

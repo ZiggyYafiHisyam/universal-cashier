@@ -21,6 +21,11 @@ function render() {
   if (PUB && PUB.setup === false) { renderSetup(); return; }
   if (S.session && !hasToken()) S.session = null;          // signed out elsewhere / token gone
   if (!S.session) { renderLogin(); return; }
+  if (!enabledPkgs().length) {                             // setup step 2 not done yet
+    if (S.session.role === 'owner') { renderPackagePick(); return; }
+    S.session = null; save(); renderLogin(); return;
+  }
+  if (S.session.role === 'owner') fixPkg();
   if (S.session.role === 'cashier' && !activeShift()) { S.session = null; save(); renderLogin(); return; }
   if (S.session.role === 'cashier' && activeShift().pkg !== S.pkg) { S.pkg = activeShift().pkg; save(); }
   const list = navList();
@@ -36,7 +41,9 @@ function render() {
     <main class="main">
       <header class="top">
         <h1 id="ptitle">${TITLES[UI.page]}</h1>
-        <span class="badge">${S.pkg === 'store' ? 'Store' : 'Service'}</span>
+        ${u.role === 'owner' && enabledPkgs().length > 1
+          ? `<button class="badge" style="cursor:pointer;border:0" onclick="switchPkg()" title="Ganti ke ${S.pkg === 'store' ? 'Service' : 'Store'} Package">${S.pkg === 'store' ? 'Store' : 'Service'} ⇄</button>`
+          : `<span class="badge">${S.pkg === 'store' ? 'Store' : 'Service'}</span>`}
         <div class="grow"></div>
         <button id="sync" class="sync" onclick="toggleOnline()" title="Status sinkron ke server · klik untuk mode offline manual / sinkron sekarang"></button>
         <span class="clock" id="clock"></span>
@@ -59,3 +66,11 @@ function renderPage() {
 }
 function paintClock() { const c = $('clock'); if (c) { const d = new Date(); c.textContent = d.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' + hm(d) + ':' + pad(d.getSeconds()); } }
 
+/* Owner only: hop between the two packages without signing out. */
+function switchPkg() {
+  const en = enabledPkgs(); if (en.length < 2 || !isOwner()) return;
+  S.pkg = S.pkg === 'store' ? 'service' : 'store';
+  UI.cart = []; UI.cat = 'Semua'; UI.prodQ = ''; UI.bd = null;
+  save(); render();
+  toast(`${PKG_LABEL[S.pkg]} · ${bizName()}`);
+}

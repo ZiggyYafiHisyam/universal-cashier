@@ -9,12 +9,14 @@
    GET    /api/settings                     business name, brand, rates, happy hour
    PATCH  /api/settings         owner
    PUT    /api/settings/brand/:pkg  owner   colours, logo, receipt info
-   POST   /api/settings/password    owner   change the owner password
+   PUT    /api/settings/packages    owner   which packages are used + their names
+   POST   /api/settings/password    owner   change the owner password and/or email
 
    GET    /api/logs?pkg=store&q=void&limit=100     the owner's Activity Log
    GET    /api/logs/server?level=&q=&limit=200      the request log (owner)
    ==================================================================== */
 import { Router } from 'express';
+import { config } from '../config.js';
 import { db } from '../db/index.js';
 import { ApiError, wrap } from '../lib/errors.js';
 import { uid } from '../lib/ids.js';
@@ -22,6 +24,7 @@ import { hashSecret, verifySecret, isValidPin, isValidPassword } from '../lib/se
 import { requireOwner, issueToken } from '../middleware/auth.js';
 import { requirePackage, pick, requireFields, PACKAGES } from '../db/schema.js';
 import { publicStaff, cleanDoc } from '../services/state.service.js';
+import { PACKAGE_LIST, isEmail, cleanEmail, normBiz } from '../db/defaults.js';
 
 export const staffRoutes = Router();
 export const settingsRoutes = Router();
@@ -107,7 +110,7 @@ settingsRoutes.patch('/', requireOwner, wrap(async (req, res) => {
     if (h.start && !/^\d{2}:\d{2}$/.test(h.start)) throw ApiError.badRequest('happy.start harus HH:MM');
     if (h.end && !/^\d{2}:\d{2}$/.test(h.end)) throw ApiError.badRequest('happy.end harus HH:MM');
   }
-  db.write((d) => { for (const [k, v] of Object.entries(patch)) d[k] = { ...d[k], ...v }; });
+  db.write((d) => { for (const [k, v] of Object.entries(patch)) d[k] = { ...d[k], ...v }; d.biz = normBiz(d.biz, d.biz.packages); });
   res.locals.audit = { action: 'Ubah pengaturan', detail: Object.keys(patch).join(', ') };
   res.json(pick(db.data, SETTING_FIELDS));
 }));
@@ -124,16 +127,49 @@ settingsRoutes.put('/brand/:pkg', requireOwner, wrap(async (req, res) => {
   res.json(db.data.brand[pkg]);
 }));
 
+/* Which packages this business uses (the setup's second step, and later
+   from Pengaturan). { packages: ['store','service'], names: { store, service } }
+   Turning a package off hides it; its data stays. */
+settingsRoutes.put('/packages', requireOwner, wrap(async (req, res) => {
+  const want = Array.isArray(req.body.packages) ? PACKAGE_LIST.filter((p) => req.body.packages.includes(p)) : [];
+  if (!want.length) throw ApiError.badRequest('Pilih minimal satu paket');
+  const names = req.body.names || {};
+  const biz = { ...db.data.biz };
+  for (const p of want) {
+    const n = String(names[p] ?? biz[p] ?? '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    if (!n) throw ApiError.badRequest(`Nama usaha untuk ${p === 'store' ? 'Store' : 'Service'} Package wajib diisi`);
+    biz[p] = n;
+  }
+  const off = (db.data.biz.packages || []).filter((p) => !want.includes(p));
+  const busy = off.find((p) => db.data.shifts.some((s) => !s.closeAt && s.pkg === p));
+  if (busy) throw ApiError.conflict(`Masih ada shift terbuka di ${busy === 'store' ? 'Store' : 'Service'} Package`);
+  biz.packages = want;
+  db.data.biz = biz;
+  res.locals.audit = { action: 'Atur paket', detail: want.map((p) => `${p === 'store' ? 'Store' : 'Service'}: ${biz[p]}`).join(' · '), who: 'Owner' };
+  res.json({ biz });
+}));
+
+/* { current, password?, email? } — change the owner password, the login
+   email, or both. A new password signs every other owner device out. */
 settingsRoutes.post('/password', requireOwner, wrap(async (req, res) => {
-  requireFields(req.body, ['current', 'password']);
+  requireFields(req.body, ['current']);
   const a = db.data.auth;
-  if (!(await verifySecret(a.ownerHash, String(req.body.current)))) throw new ApiError(400, 'Password lama salah');
-  if (!isValidPassword(req.body.password)) throw ApiError.badRequest('Password baru minimal 8 karakter');
-  a.ownerHash = await hashSecret(req.body.password);
-  a.gen = (a.gen || 0) + 1;                  // every other owner session is logged out
-  res.locals.audit = { action: 'Ganti password owner', detail: 'Sesi owner lain otomatis keluar', who: 'Owner' };
-  req.log.warn('password owner diganti', { ip: req.ip });
-  res.json({ ok: true, token: issueToken({ role: 'owner', name: 'Owner', gen: a.gen }) });
+  const wantPass = req.body.password !== undefined && req.body.password !== '';
+  const wantEmail = req.body.email !== undefined && cleanEmail(req.body.email) !== (a.ownerEmail || '');
+  if (!wantPass && !wantEmail) throw ApiError.badRequest('Tidak ada yang diubah');
+  if (!(await verifySecret(a.ownerHash, String(req.body.current)))) throw new ApiError(400, 'Password sekarang salah');
+  if (wantPass && !isValidPassword(req.body.password)) throw ApiError.badRequest('Password baru minimal 8 karakter');
+  if (wantEmail && !isEmail(req.body.email)) throw ApiError.badRequest('Email tidak valid');
+  const notes = [];
+  if (wantEmail) { a.ownerEmail = cleanEmail(req.body.email); notes.push('email diganti'); }
+  if (wantPass) {
+    a.ownerHash = await hashSecret(req.body.password);
+    a.gen = (a.gen || 0) + 1;                // every other owner session is logged out
+    notes.push('password diganti, sesi owner lain keluar');
+  }
+  res.locals.audit = { action: 'Ubah akun owner', detail: notes.join(', '), who: 'Owner' };
+  req.log.warn('akun owner diubah', { ip: req.ip, email: wantEmail, password: wantPass });
+  res.json({ ok: true, email: a.ownerEmail, token: issueToken({ role: 'owner', name: 'Owner', gen: a.gen || 0, ttlMs: config.auth.ownerRememberMs }) });
 }));
 
 /* ---------------- logs ----------------

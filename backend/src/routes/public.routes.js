@@ -5,9 +5,12 @@
                       shift, which shifts are open, whether the shop has
                       been set up yet. Nothing secret: no PINs, no sales.
 
-   POST /api/setup    first run only: create the owner password and name
-                      the business. Refused once an owner exists.
-                      { code, password, biz: { store, service } }
+   POST /api/setup    first run only: create the owner account.
+                      Refused once an owner exists.
+                      { code, email, password }  ->  owner token
+                      The owner then picks the package(s) and names them
+                      (PUT /api/settings/packages); until then
+                      biz.packages is [] and the app shows that step.
                       In production `code` must equal SETUP_CODE, so a
                       stranger who finds a fresh deployment first cannot
                       claim it.
@@ -19,6 +22,7 @@ import { config, isProd } from '../config.js';
 import { ApiError, wrap } from '../lib/errors.js';
 import { hashSecret, isValidPassword } from '../lib/secrets.js';
 import { issueToken } from '../middleware/auth.js';
+import { isEmail, cleanEmail } from '../db/defaults.js';
 import { rateLimit } from '../middleware/rateLimit.js';
 
 export const publicRoutes = Router();
@@ -61,15 +65,14 @@ setupRoutes.post('/', rateLimit({ max: 10 }), wrap(async (req, res) => {
       throw ApiError.unauthorized('Kode setup salah');
     }
   }
+  if (!isEmail(req.body.email)) throw ApiError.badRequest('Email tidak valid');
   const password = req.body.password;
   if (!isValidPassword(password)) throw ApiError.badRequest('Password owner minimal 8 karakter');
-  const biz = req.body.biz || {};
-  const name = (v, d) => String(v ?? '').trim().slice(0, 80) || d;
 
   const d = db.data;
-  d.auth = { ownerHash: await hashSecret(password), gen: 0, fails: 0, lockUntil: 0, setupAt: Date.now() };
-  d.biz = { store: name(biz.store, d.biz.store), service: name(biz.service, d.biz.service) };
-  res.locals.audit = { action: 'Setup awal toko', detail: `${d.biz.store} · ${d.biz.service}`, who: 'Owner' };
+  d.auth = { ownerEmail: cleanEmail(req.body.email), ownerHash: await hashSecret(password), gen: 0, fails: 0, lockUntil: 0, setupAt: Date.now() };
+  d.biz = { ...d.biz, packages: [] };          // chosen in the next step
+  res.locals.audit = { action: 'Akun owner dibuat', detail: 'Setup awal', who: 'Owner' };
   req.log.warn('setup awal selesai — owner dibuat', { ip: req.ip });
-  res.status(201).json({ token: issueToken({ role: 'owner', name: 'Owner', gen: 0 }) });
+  res.status(201).json({ token: issueToken({ role: 'owner', name: 'Owner', gen: 0, ttlMs: config.auth.ownerRememberMs }) });
 }));

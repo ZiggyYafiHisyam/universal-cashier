@@ -19,7 +19,7 @@
    ==================================================================== */
 import { config } from '../config.js';
 
-const REDACT = new Set(['pin', 'password', 'current', 'code', 'ownerPass', 'token', 'authorization', 'secret']);
+const REDACT = new Set(['pin', 'password', 'current', 'code', 'ownerPass', 'token', 'authorization', 'secret', 'email']);
 
 /* Replace sensitive values, and never log a whole 500KB state document. */
 export function safeBody(body) {

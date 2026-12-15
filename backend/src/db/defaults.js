@@ -17,7 +17,20 @@ export function defaultBrand() {
 export const defaultRates = () => ({ ps: { reguler: 0, vip: 0 }, billiard: { reguler: 0, vip: 0 } });
 export const defaultHappy = () => ({ on: false, start: '10:00', end: '15:00', pct: 0 });
 export const defaultEquip = () => ({ ps: { 'Stik': 2 }, billiard: { 'Stik biliar': 2, 'Set bola': 1, 'Kapur': 1 } });
-export const defaultBiz = () => ({ store: 'Toko Saya', service: 'Venue Saya' });
+/* packages: which of the two the owner chose at setup. A brand-new shop
+   starts with none (the setup flow asks); a shop set up before this
+   field existed has no `packages` and is treated as using both. */
+export const PACKAGE_LIST = ['store', 'service'];
+export const defaultBiz = () => ({ store: 'Toko Saya', service: 'Venue Saya', packages: [] });
+export function normBiz(v, keepPackages) {
+  const b = v && typeof v === 'object' ? v : {};
+  const name = (x, d) => String(x ?? '').trim().slice(0, 80) || d;
+  const packages = Array.isArray(b.packages) ? PACKAGE_LIST.filter((p) => b.packages.includes(p))
+    : Array.isArray(keepPackages) ? keepPackages.slice() : PACKAGE_LIST.slice();
+  return { store: name(b.store, 'Toko Saya'), service: name(b.service, 'Venue Saya'), packages };
+}
+export const isEmail = (v) => typeof v === 'string' && v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
+export const cleanEmail = (v) => String(v ?? '').trim().toLowerCase();
 
 export function emptyDoc() {
   return {

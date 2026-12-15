@@ -10,7 +10,7 @@
 function emptyState() {
   return {
     v: 1,
-    biz: { store: 'Toko Saya', service: 'Venue Saya' },
+    biz: { store: 'Toko Saya', service: 'Venue Saya', packages: [] },
     brand: defaultBrand(),
     rates: { ps: { reguler: 0, vip: 0 }, billiard: { reguler: 0, vip: 0 } },
     happy: { on: false, start: '10:00', end: '15:00', pct: 0 },

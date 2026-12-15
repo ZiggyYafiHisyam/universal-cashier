@@ -82,7 +82,7 @@ const api = {
 
   // auth
   loginCashier: (staffId, pin) => api.post('/auth/cashier', { staffId, pin }, { timeout: 12000 }),
-  loginOwner: (password) => api.post('/auth/owner', { password }, { timeout: 12000 }),
+  loginOwner: (email, password, remember) => api.post('/auth/owner', { email, password, remember: !!remember }, { timeout: 12000 }),
   logout: () => api.post('/auth/logout'),
 
   // delta sync (06-sync.js, docs/ARCHITECTURE.md)
@@ -103,7 +103,8 @@ const api = {
   addStaff: (body) => api.post('/staff', body),
   updateStaff: (id, body) => api.patch('/staff/' + encodeURIComponent(id), body),
   deleteStaff: (id) => api.del('/staff/' + encodeURIComponent(id)),
-  changePassword: (current, password) => api.post('/settings/password', { current, password }, { timeout: 15000 }),
+  changeOwner: (body) => api.post('/settings/password', body, { timeout: 15000 }),     // { current, password?, email? }
+  setPackages: (packages, names) => api.put('/settings/packages', { packages, names }),
   serverLogs: (q = '') => api.get('/logs/server' + (q ? '?' + q : '')),
 
   // per-resource routes — not used by the current UI. Examples in docs/API.md.

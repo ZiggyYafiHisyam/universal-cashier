@@ -143,7 +143,7 @@ console.log('\nFungsi yang dipakai tiap layar');
 const EXPECTED = {
   'sinkron (06-sync)': ['save', 'saveLocal', 'bootState', 'pullNow', 'pushNow', 'scanLocal', 'applyChanges', 'applyFull', 'applyPublic', 'afterLogin', 'resolveRow', 'queue', 'scheduleFlush', 'toggleOnline', 'paintSync', 'isOnline', 'canSync', 'syncPoll', 'txSynced', 'authLost', 'databaseReplaced'],
   'backend': ['api', 'request', 'token', 'ApiError', 'ApiOffline'],
-  'setup, login & shift': ['renderSetup', 'doSetup', 'openShift', 'resumeShift', 'ownerLogin', 'lockScreen', 'logout', 'authCashier', 'authOwner', 'offlineCashier', 'rememberCashier', 'doClose', 'loginFailed'],
+  'setup, login & shift': ['renderSetup', 'doSetup', 'renderPackagePick', 'packageChecklist', 'ppToggle', 'savePackages', 'enabledPkgs', 'fixPkg', 'rememberedEmail', 'defaultLoginTab', 'switchPkg', 'openPackages', 'openShift', 'resumeShift', 'ownerLogin', 'lockScreen', 'logout', 'authCashier', 'authOwner', 'offlineCashier', 'rememberCashier', 'doClose', 'loginFailed'],
   'POS': ['posPage', 'tapItem', 'addLine', 'checkout', 'holdCart', 'openSplit', 'applyDiscount', 'scanKey'],
   'pembayaran & struk': ['openPayment', 'confirmPayment', 'qrisHTML', 'receiptHTML', 'showReceipt', 'printHTML'],
   'stasiun (paket servis)': ['floorPage', 'startSession', 'stopSess', 'extendSess', 'moveSess', 'sessionBill', 'finishSession', 'tabAdd'],

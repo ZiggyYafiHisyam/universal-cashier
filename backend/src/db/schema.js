@@ -7,7 +7,7 @@
    is the same information in prose.
    ==================================================================== */
 import { ApiError } from '../lib/errors.js';
-import { defaultBrand, defaultBiz, defaultRates, defaultHappy, defaultEquip } from './defaults.js';
+import { defaultBrand, defaultBiz, normBiz, defaultRates, defaultHappy, defaultEquip } from './defaults.js';
 import { PACKAGES } from './collections.js';
 
 export { PACKAGES };
@@ -16,8 +16,8 @@ export { PACKAGES };
    THE DOCUMENT
    --------------------------------------------------------------------
    v           schema version (1)
-   biz         { store, service }            shop name per package
-   auth        { ownerHash, gen, fails, lockUntil }   server only, never sent
+   biz         { store, service, packages }  shop name per package + which packages are in use
+   auth        { ownerEmail, ownerHash, gen, fails, lockUntil }   server only, never sent
    brand       { store: Brand, service: Brand }
    staff       Staff[]
    catalog     { store: Product[], service: Product[] }
@@ -139,7 +139,7 @@ export function normalize(doc) {
   for (const k of ARRAYS) if (!Array.isArray(s[k])) s[k] = [];
   if (!s.seq || typeof s.seq !== 'object') s.seq = {};
   if (!s.auth || typeof s.auth !== 'object') s.auth = {};
-  if (!s.biz) s.biz = defaultBiz();
+  s.biz = s.biz ? normBiz(s.biz) : defaultBiz();
   if (!s.catalog) s.catalog = { store: [], service: [] };
   for (const pk of PACKAGES) if (!Array.isArray(s.catalog[pk])) s.catalog[pk] = [];
   if (!s.ingredients) s.ingredients = { store: [], service: [] };

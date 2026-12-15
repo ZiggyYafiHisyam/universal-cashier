@@ -60,10 +60,10 @@ Ids are the merge key. Two tills that both create records offline will not colli
 Schema version. `1`. `migrate()` (frontend) and `normalize()` (backend) bring older documents up to it.
 
 ### `biz`
-`{ store: 'Kopi Senja', service: 'Arena Senja' }` — set at first-run setup (defaults `Toko Saya` / `Venue Saya`); the shop name per package, shown in the sidebar, on receipts and on the splash.
+`{ store: 'Kopi Senja', service: 'Arena Senja', packages: ['store', 'service'] }` — the business name per package and which packages it uses, chosen in setup step 2 (one or both; changeable in Pengaturan). `packages: []` = not chosen yet. Data saved before this field existed has no `packages` and counts as both. The name is, shown in the sidebar, on receipts and on the splash.
 
 ### `auth` — server only
-`{ ownerHash, gen, fails, lockUntil, locks, setupAt }`. `ownerHash` is a scrypt hash; empty means the shop has not been set up and `POST /api/setup` is open. `gen` is bumped when the password changes, which revokes every older owner token. Never part of any response.
+`{ ownerEmail, ownerHash, gen, fails, lockUntil, locks, setupAt }`. `ownerEmail` is the owner's login (lowercase); `ownerHash` is a scrypt hash; empty means the shop has not been set up and `POST /api/setup` is open. `gen` is bumped when the password changes, which revokes every older owner token. Never part of any response.
 
 ### `staff`
 `{ id, name, active }` on devices; on the server also `pinHash` (scrypt), `gen`, `fails`, `lockUntil`. Changed only through `/api/staff`.
@@ -326,7 +326,7 @@ Three conventions worth knowing before you touch the maths:
 
 ## Cold start and reset
 
-A new database is empty: no products, staff, stations or history — no demo data at all. The first visitor sees *Setup pertama*, enters `SETUP_CODE`, the shop names and an owner password; the owner then adds products, cashiers and stations, and the dashboard's *Mulai di sini* checklist tracks what is left.
+A new database is empty: no products, staff, stations or history — no demo data at all. The first visitor sees *Setup pertama*: step 1 creates the owner account (setup code, email, password), step 2 picks Store, Service or both and names each; the owner then adds products, cashiers and stations, and the dashboard's *Mulai di sini* checklist tracks what is left.
 
 To wipe a shop and start over:
 

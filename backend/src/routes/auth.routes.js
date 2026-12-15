@@ -20,6 +20,7 @@ import { issueToken } from '../middleware/auth.js';
 import { rateLimit } from '../middleware/rateLimit.js';
 import { recordAudit } from '../middleware/auditLog.js';
 import { requireFields } from '../db/schema.js';
+import { isEmail, cleanEmail } from '../db/defaults.js';
 
 export const authRoutes = Router();
 const limiter = rateLimit({ max: 40 });
@@ -66,19 +67,28 @@ authRoutes.post('/cashier', limiter, wrap(async (req, res) => {
   res.json({ token: issueToken({ role: 'cashier', name: st.name, staffId: st.id, gen: st.gen || 0 }), staff: { id: st.id, name: st.name } });
 }));
 
+/* { email, password, remember }. A shop set up before owner emails existed
+   has no ownerEmail: the first successful login with a valid email
+   records it. `remember` keeps this device signed in for
+   OWNER_REMEMBER_DAYS instead of TOKEN_TTL_HOURS. */
 authRoutes.post('/owner', limiter, wrap(async (req, res) => {
-  requireFields(req.body, ['password']);
+  requireFields(req.body, ['email', 'password']);
   const a = db.data.auth;
   if (!a.ownerHash) throw ApiError.conflict('Toko belum di-setup');
   if (a.lockUntil && a.lockUntil > Date.now()) throw lockedError(a.lockUntil);
-  if (!(await verifySecret(a.ownerHash, String(req.body.password)))) {
+  const email = cleanEmail(req.body.email);
+  const passOk = await verifySecret(a.ownerHash, String(req.body.password));   // always run: same timing either way
+  const emailOk = a.ownerEmail ? email === a.ownerEmail : isEmail(email);
+  if (!passOk || !emailOk) {
     req.log.warn('login owner gagal', { ip: req.ip });
     await fail(a, 'Owner', 'Owner', req.body.pkg);
-    throw ApiError.unauthorized('Password salah');
+    throw ApiError.unauthorized('Email atau password salah');
   }
   clearFails(a);
-  res.locals.audit = { action: 'Masuk owner', detail: '', who: 'Owner' };
-  res.json({ token: issueToken({ role: 'owner', name: 'Owner', gen: a.gen || 0 }) });
+  if (!a.ownerEmail) a.ownerEmail = email;
+  res.locals.audit = { action: 'Masuk owner', detail: req.body.remember ? 'perangkat diingat' : '', who: 'Owner' };
+  const ttlMs = req.body.remember ? config.auth.ownerRememberMs : config.auth.ttlMs;
+  res.json({ token: issueToken({ role: 'owner', name: 'Owner', gen: a.gen || 0, ttlMs }), email: a.ownerEmail });
 }));
 
 /* Tokens are stateless; the client drops it. Kept as an endpoint so the
@@ -88,4 +98,4 @@ authRoutes.post('/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-authRoutes.get('/me', (req, res) => res.json({ user: req.user || null }));
+authRoutes.get('/me', (req, res) => res.json({ user: req.user || null, email: req.user?.role === 'owner' ? db.data.auth.ownerEmail || '' : undefined }));

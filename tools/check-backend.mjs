@@ -82,21 +82,35 @@ try {
   check(pub.setup === false && pub.needsCode === true && pub.staff.length === 0, 'database kosong: belum setup, butuh kode, tanpa kasir');
   check((await GET('/state')).status === 401, '/state tanpa token ditolak 401');
   check((await call('PUT', '/state', {})).status !== 200, 'PUT /state (timpa semua) sudah tidak ada');
-  check((await POST('/auth/owner', { password: 'apa-saja-123' })).status === 409, 'login owner sebelum setup ditolak 409');
-  check((await POST('/setup', { password: 'rahasia-owner', code: 'salah' })).status === 401, 'setup dengan kode salah ditolak 401');
-  check((await POST('/setup', { password: 'pendek', code: 'kode-uji-123' })).status === 400, 'password owner < 8 karakter ditolak 400');
-  const setup = await POST('/setup', { password: 'rahasia-owner', code: 'kode-uji-123', biz: { store: 'Kopi Uji', service: 'Arena Uji' } });
+  check((await POST('/auth/owner', { email: 'pemilik@uji.id', password: 'apa-saja-123' })).status === 409, 'login owner sebelum setup ditolak 409');
+  check((await POST('/setup', { email: 'pemilik@uji.id', password: 'rahasia-owner', code: 'salah' })).status === 401, 'setup dengan kode salah ditolak 401');
+  check((await POST('/setup', { email: 'pemilik@uji.id', password: 'pendek', code: 'kode-uji-123' })).status === 400, 'password owner < 8 karakter ditolak 400');
+  check((await POST('/setup', { email: 'bukan-email', password: 'rahasia-owner', code: 'kode-uji-123' })).status === 400, 'email tidak valid ditolak 400');
+  const setup = await POST('/setup', { email: ' Pemilik@Uji.ID ', password: 'rahasia-owner', code: 'kode-uji-123' });
   check(setup.status === 201 && !!setup.body.token, 'setup awal membuat owner dan memberi token');
-  check((await POST('/setup', { password: 'rahasia-owner2', code: 'kode-uji-123' })).status === 409, 'setup kedua ditolak 409 (tidak bisa diambil alih)');
+  check((await POST('/setup', { email: 'lain@uji.id', password: 'rahasia-owner2', code: 'kode-uji-123' })).status === 409, 'setup kedua ditolak 409 (tidak bisa diambil alih)');
   pub = (await GET('/public')).body;
-  check(pub.setup === true && pub.biz.store === 'Kopi Uji', 'nama usaha tersimpan');
+  check(pub.setup === true && Array.isArray(pub.biz.packages) && pub.biz.packages.length === 0, 'akun dibuat, paket belum dipilih (langkah 2)');
+  check(!/pemilik@uji/i.test(JSON.stringify(pub)), 'email owner tidak tampil di /api/public');
+  {
+    auth = setup.body.token;
+    const exp = JSON.parse(Buffer.from(setup.body.token.split('.')[0], 'base64url').toString()).exp;
+    check(exp - Date.now() > 20 * 86_400_000, 'token dari setup bertahan ±30 hari (perangkat diingat)');
+    check((await call('PUT', '/settings/packages', { packages: [] })).status === 400, 'tanpa paket ditolak 400');
+    check((await call('PUT', '/settings/packages', { packages: ['store'], names: { store: '  ' } })).status === 400, 'paket tanpa nama usaha ditolak 400');
+    const pk = await call('PUT', '/settings/packages', { packages: ['store', 'service', 'palsu'], names: { store: 'Kopi Uji', service: 'Arena Uji' } });
+    check(pk.status === 200 && pk.body.biz.packages.join() === 'store,service', 'pilih kedua paket + nama usaha');
+    pub = (await GET('/public')).body;
+    check(pub.biz.store === 'Kopi Uji' && pub.biz.service === 'Arena Uji' && pub.biz.packages.length === 2, 'nama usaha & paket tersimpan');
+    auth = '';
+  }
 
   auth = setup.body.token;
   const OWNER0 = auth;
   const full0 = await GET('/state');
   check(full0.status === 200 && full0.body.full === true, 'owner menarik state penuh');
   const s0 = full0.body.state;
-  check(!s0.tx.length && !s0.staff.length && !s0.catalog.store.length && !s0.logs.some((l) => l.action !== 'Setup awal toko'), 'tidak ada data demo sama sekali');
+  check(!s0.tx.length && !s0.staff.length && !s0.catalog.store.length && !s0.logs.some((l) => !['Akun owner dibuat', 'Atur paket'].includes(l.action)), 'tidak ada data demo sama sekali');
 
   /* ---------------- owner fills the shop ---------------- */
   console.log('\nOwner mengisi toko');
@@ -133,14 +147,18 @@ try {
   /* ---------------- auth ---------------- */
   console.log('\nAutentikasi');
   auth = '';
-  check((await POST('/auth/owner', { password: 'salah-banget' })).status === 401, 'password owner salah ditolak 401');
+  check((await POST('/auth/owner', { email: 'pemilik@uji.id', password: 'salah-banget' })).status === 401, 'password owner salah ditolak 401');
+  check((await POST('/auth/owner', { email: 'orang@lain.id', password: 'rahasia-owner' })).status === 401, 'email owner salah ditolak 401 (walau password benar)');
+  check((await POST('/auth/owner', { password: 'rahasia-owner' })).status === 400, 'login owner tanpa email ditolak 400');
   check((await POST('/auth/cashier', { staffId: C1, pin: '0000' })).status === 401, 'PIN kasir salah ditolak 401');
   check((await POST('/auth/cashier', { staffId: 'tidak-ada', pin: '1234' })).status === 401, 'kasir tak dikenal ditolak 401');
   check((await POST('/auth/cashier', { staffId: C1 })).status === 400, 'field wajib kurang ditolak 400');
 
   const cashier = await POST('/auth/cashier', { staffId: C1, pin: '1234' });
   check(cashier.status === 200 && !!cashier.body.token, 'login kasir berhasil');
-  const owner = await POST('/auth/owner', { password: 'rahasia-owner' });
+  const owner = await POST('/auth/owner', { email: 'PEMILIK@uji.id', password: 'rahasia-owner' });
+  const shortExp = JSON.parse(Buffer.from(owner.body.token.split('.')[0], 'base64url').toString()).exp;
+  check(shortExp - Date.now() < 15 * 3600_000 && owner.body.email === 'pemilik@uji.id', 'login tanpa "ingat perangkat": token ±14 jam, email tidak peka huruf besar');
   check(owner.status === 200 && !!owner.body.token, 'login owner berhasil');
   const CASHIER = cashier.body.token, OWNER = owner.body.token;
 
@@ -313,13 +331,18 @@ try {
   check((await POST('/auth/cashier', { staffId: C1, pin: '4321' })).status === 200, 'Qori masuk dengan PIN baru');
 
   auth = OWNER;
-  const pw = await POST('/settings/password', { current: 'rahasia-owner', password: 'rahasia-baru-1' });
+  const pw = await POST('/settings/password', { current: 'rahasia-owner', password: 'rahasia-baru-1', email: 'baru@uji.id' });
   check(pw.status === 200 && !!pw.body.token, 'owner mengganti password, dapat token baru');
   check((await GET('/state/meta')).status === 401, 'token owner lama ditolak setelah ganti password');
   auth = OWNER0;
   check((await GET('/state/meta')).status === 401, 'token dari setup juga ditolak');
   auth = pw.body.token;
   check((await GET('/state/meta')).status === 200, 'token baru berlaku');
+  { const save = auth; auth = '';
+    check((await POST('/auth/owner', { email: 'pemilik@uji.id', password: 'rahasia-baru-1' })).status === 401, 'email lama tidak bisa dipakai lagi');
+    check((await POST('/auth/owner', { email: 'baru@uji.id', password: 'rahasia-baru-1', remember: true })).status === 200, 'masuk dengan email + password baru');
+    auth = save; }
+  check((await call('PUT', '/settings/packages', { packages: ['service'], names: { service: 'Arena Uji' } })).status === 200, 'owner bisa mematikan Store Package (tidak ada shift terbuka)');
 
   const srv = await GET('/logs/server?limit=50');
   check(srv.status === 200 && srv.body.rows.length > 0, `log server (middleware) tersimpan di database: ${srv.body.rows.length} baris`);

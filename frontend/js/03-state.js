@@ -16,6 +16,15 @@ const me = () => S.session;
 const isOwner = () => S.session && S.session.role === 'owner';
 const actor = () => S.session ? (S.session.role === 'owner' ? 'Owner' : S.session.name) : 'Sistem';
 const bizName = () => S.biz[S.pkg];
+/* Packages this business uses (chosen at setup). [] = not chosen yet. */
+const PKG_LABEL = { store: 'Store Package', service: 'Service Package' };
+const enabledPkgs = () => (S && S.biz && Array.isArray(S.biz.packages) ? ['store', 'service'].filter((p) => S.biz.packages.includes(p)) : ['store', 'service']);
+/* keep this device on a package the business actually uses */
+function fixPkg() { const en = enabledPkgs(); if (en.length && !en.includes(S.pkg)) S.pkg = en[0]; }
+/* the owner's login email, remembered on this device (never the password) */
+const OWNER_EMAIL_KEY = 'uc_owner_email';
+const rememberedEmail = () => { try { return localStorage.getItem(OWNER_EMAIL_KEY) || ''; } catch (e) { return ''; } };
+const rememberEmail = (e) => { try { e ? localStorage.setItem(OWNER_EMAIL_KEY, e) : localStorage.removeItem(OWNER_EMAIL_KEY); } catch (x) {} };
 const brandOf = (pk) => S.brand[pk];
 const brand = () => brandOf(S.pkg);
 const logoHTML = () => brand().logo ? `<div class="logo img"><img src="${esc(brand().logo)}" alt=""></div>` : `<div class="logo">${esc(bizName().slice(0, 1))}</div>`;

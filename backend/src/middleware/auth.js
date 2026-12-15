@@ -28,8 +28,8 @@ import { db } from '../db/index.js';
 const b64 = (buf) => Buffer.from(buf).toString('base64url');
 const sign = (payload) => crypto.createHmac('sha256', config.auth.secret).update(payload).digest('base64url');
 
-export function issueToken({ role, name, staffId = null, gen = 0 }) {
-  const payload = b64(JSON.stringify({ role, name, staffId, gen, db: db.dbId, exp: Date.now() + config.auth.ttlMs }));
+export function issueToken({ role, name, staffId = null, gen = 0, ttlMs = config.auth.ttlMs }) {
+  const payload = b64(JSON.stringify({ role, name, staffId, gen, db: db.dbId, exp: Date.now() + ttlMs }));
   return `${payload}.${sign(payload)}`;
 }
 

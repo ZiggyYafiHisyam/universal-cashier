@@ -28,7 +28,11 @@ Docs: [API](docs/API.md) · [Architecture](docs/ARCHITECTURE.md) · [Data model]
 
    Everything else is optional — see [.env.example](.env.example).
 4. **Redeploy**, then open `https://<deployment>/api/health`. It should say `"ok": true, "store": "postgres"`; if not, `problems` names what is missing.
-5. Open the app → **Setup pertama**: the setup code, shop names, owner password. Then add products, cashiers (Staf), stations and the QRIS image (Pengaturan); the dashboard's *Mulai di sini* checklist tracks it.
+5. Open the app → **Setup pertama**:
+   1. *Buat akun Owner*: setup code, email, password.
+   2. *Pilih paket*: tick Store, Service or both; a *Nama usaha* field appears under each ticked package → *Lanjutkan*.
+
+   Then add products, cashiers (Staf), stations and the QRIS image (Pengaturan); the dashboard's *Mulai di sini* checklist tracks it. From then on the link opens the normal login — or straight into the app on the owner's device while *Ingat perangkat ini* is valid (30 days).
 
 The tables are created on the first request. Browse them in Neon's SQL editor through the views `v_transactions`, `v_products`, `v_shifts`, `v_staff`, `v_activity`.
 
@@ -82,7 +86,8 @@ The server is the source of truth. If a record was changed elsewhere since `base
 
 ### Logins
 
-- The **owner** signs in with a password, **cashiers** with a 4–6 digit PIN. Both are checked by the server and stored as scrypt hashes; the app never sees them.
+- The **owner** signs in with email + password, **cashiers** with a 4–6 digit PIN. The owner's device remembers the email and, with *Ingat perangkat ini*, stays signed in for `OWNER_REMEMBER_DAYS` (30); it opens on the Owner tab.
+- Packages: only the ones chosen at setup show up; the owner switches between two with the badge in the top bar and changes the choice in Pengaturan → Paket usaha. Both are checked by the server and stored as scrypt hashes; the app never sees them.
 - 5 wrong attempts lock the account for 5 minutes (doubling up to an hour).
 - Changing a PIN or the password, or deactivating a cashier, signs that person out everywhere.
 - **Offline:** a cashier who signed in online on a device can unlock that device offline with their PIN while their login is still valid (14 h). The owner always needs a connection.
@@ -210,6 +215,7 @@ All variables, with comments: [.env.example](.env.example). Locally, copy it to 
 | `SETUP_CODE` | production | asked once at first-run setup |
 | `HISTORY_DAYS` | | days of sales each till keeps (62) |
 | `TOKEN_TTL_HOURS` | | login lifetime, also the offline window (14) |
+| `OWNER_REMEMBER_DAYS` | | owner "Ingat perangkat ini" login (30) |
 | `AUTH_MAX_FAILS`, `AUTH_LOCK_MINUTES` | | lockout (5, 5) |
 | `LOG_LEVEL`, `LOG_TO_DB`, `LOG_KEEP_DAYS`, `LOG_BODIES` | | request log |
 | `CORS_ORIGIN` | | only if the frontend is on another domain |

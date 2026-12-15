@@ -36,7 +36,7 @@ import { log } from '../lib/logger.js';
 import { uid } from '../lib/ids.js';
 import { ApiError } from '../lib/errors.js';
 import { normalize } from './schema.js';
-import { emptyDoc, defaultBrand } from './defaults.js';
+import { emptyDoc, defaultBrand, normBiz } from './defaults.js';
 import { ROW_COLLS, COLL, DOC_KEYS, LOG_CAP, getArr, setArr, ordOf, sortRows, rowKey, PACKAGES } from './collections.js';
 
 /* ---------------- the store ---------------- */
@@ -77,6 +77,7 @@ function normDoc(key, value) {
     for (const pk of PACKAGES) b[pk] = { ...defaultBrand()[pk], ...(b[pk] || {}) };
     return b;
   }
+  if (key === 'biz' && value && typeof value === 'object') return normBiz(value);
   if (value === null || value === undefined) return emptyDoc()[key];
   return value;
 }

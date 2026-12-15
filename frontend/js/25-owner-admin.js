@@ -41,25 +41,28 @@ function staffPage() {
       </tbody></table>
       <p class="small muted" style="padding:0 16px 12px">PIN disimpan terenkripsi di server. Lupa PIN? Ubah kasirnya dan isi PIN baru — perangkat yang memakai PIN lama otomatis keluar.</p></div>
     <div class="card">
-      <h2>Password Owner</h2>
-      <div class="field mt"><label class="lbl" for="pw-cur">Password sekarang</label><input class="in" id="pw-cur" type="password" autocomplete="current-password"></div>
-      <div class="field"><label class="lbl" for="pw-new">Password baru</label><input class="in" id="pw-new" type="password" autocomplete="new-password" placeholder="Minimal 8 karakter"></div>
+      <h2>Akun Owner</h2>
+      <div class="field mt"><label class="lbl" for="pw-email">Email login</label><input class="in" id="pw-email" type="email" autocomplete="username" value="${esc(rememberedEmail())}"></div>
+      <div class="field"><label class="lbl" for="pw-new">Password baru <span class="muted">(kosongkan jika tidak diganti)</span></label><input class="in" id="pw-new" type="password" autocomplete="new-password" placeholder="Minimal 8 karakter"></div>
       <div class="field"><label class="lbl" for="pw-new2">Ulangi password baru</label><input class="in" id="pw-new2" type="password" autocomplete="new-password"></div>
-      <button class="btn" onclick="changeOwnerPassword()">Ganti password</button>
-      <p class="small muted mt">Perangkat lain yang sedang masuk sebagai Owner akan otomatis keluar.</p>
+      <div class="field"><label class="lbl" for="pw-cur">Password sekarang <span class="muted">(wajib untuk menyimpan)</span></label><input class="in" id="pw-cur" type="password" autocomplete="current-password"></div>
+      <button class="btn" onclick="changeOwnerPassword()">Simpan akun</button>
+      <p class="small muted mt">Ganti password membuat perangkat lain yang masuk sebagai Owner otomatis keluar.</p>
     </div></div>`;
 }
 async function changeOwnerPassword() {
-  const cur = $('pw-cur').value, p1 = $('pw-new').value, p2 = $('pw-new2').value;
-  if (!cur) { toast('Isi password sekarang', 'warn'); return; }
-  if (p1.length < 8) { toast('Password baru minimal 8 karakter', 'warn'); return; }
+  const cur = $('pw-cur').value, p1 = $('pw-new').value, p2 = $('pw-new2').value, email = $('pw-email').value.trim().toLowerCase();
+  if (!cur) { toast('Isi password sekarang', 'warn'); $('pw-cur').focus(); return; }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast('Email tidak valid', 'warn'); return; }
+  if (p1 && p1.length < 8) { toast('Password baru minimal 8 karakter', 'warn'); return; }
   if (p1 !== p2) { toast('Ulangan password tidak sama', 'warn'); return; }
   if (!needServer()) return;
   try {
-    const res = await api.changePassword(cur, p1);
+    const res = await api.changeOwner({ current: cur, email, ...(p1 ? { password: p1 } : {}) });
     token.set(res.token);
+    rememberEmail(res.email);
     ['pw-cur', 'pw-new', 'pw-new2'].forEach((k) => { $(k).value = ''; });
-    toast('Password diganti', 'ok');
+    toast('Akun owner disimpan', 'ok');
     pullNow();
   } catch (e) { toast(e.message, 'danger'); }
 }
@@ -157,6 +160,11 @@ function settingsPage() {
           <label class="lbl" style="margin-top:20px">Pratinjau struk</label><div id="brcpt"></div>
         </div>
       </div>
+    </div>
+    <div class="card"><h2>Paket usaha</h2>
+      <p class="small muted">Paket yang dipakai usaha ini. Mematikan paket hanya menyembunyikannya — datanya tetap tersimpan.</p>
+      ${['store', 'service'].map((k) => `<div class="row between mt"><span>${enabledPkgs().includes(k) ? '✅' : '⬜'} ${PKG_LABEL[k]}</span><span class="small muted">${enabledPkgs().includes(k) ? esc(S.biz[k]) : 'tidak dipakai'}</span></div>`).join('')}
+      <button class="btn mt" onclick="openPackages()">Ubah paket</button>
     </div>
     <div class="card"><h2>Sinkron & cadangan</h2>
       <div class="row between mt"><span>Status koneksi</span><button class="btn sm" onclick="toggleOnline();renderPage()">${S.offlineManual ? 'Sambungkan lagi' : 'Paksa mode offline'}</button></div>
@@ -268,6 +276,14 @@ function saveBrand() {
   log('Ubah brand', `${S.biz[S.pkg]} · ${STYLES.find((x) => x[0] === (d.color ? d.style : 'classic'))[1]} · warna ${d.color || 'netral'}${d.logo ? ' · logo' : ''}`);
   if (!save()) { S.brand[S.pkg] = prev.b; S.biz[S.pkg] = prev.name; save(); return; }
   UI.bd = null; render(); toast('Brand disimpan', 'ok');
+}
+function openPackages() {
+  if (!needServer()) return;
+  const en = enabledPkgs();
+  UI.pp = Object.fromEntries(['store', 'service'].map((k) => [k, { on: en.includes(k), name: en.includes(k) ? S.biz[k] : '' }]));
+  modal('Paket usaha', `<p class="small muted">Centang paket yang dipakai dan isi nama usahanya.</p><div id="ppm-list"></div>`,
+    `<button class="btn" onclick="closeModal()">Batal</button><button class="btn primary" id="ppm-go" onclick="savePackagesClick()">Simpan</button>`);
+  paintPackagePick();
 }
 function pickPkg(p) {
   if (S.pkg === p) return;

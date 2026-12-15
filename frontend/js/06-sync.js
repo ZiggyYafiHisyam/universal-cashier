@@ -205,6 +205,10 @@ function resolveDoc(key, srv, loc) {
 }
 
 function normDocC(key, v) {
+  if (key === 'biz' && v && typeof v === 'object') {
+    // older data has no `packages`: it was set up before the choice existed (= both)
+    return { ...v, packages: Array.isArray(v.packages) ? v.packages.filter((p) => p === 'store' || p === 'service') : ['store', 'service'] };
+  }
   if (key === 'brand') {
     const b = v && typeof v === 'object' ? v : {};
     for (const pk of ['store', 'service']) b[pk] = { ...defaultBrand()[pk], ...(b[pk] || {}) };
@@ -454,7 +458,7 @@ function authLost() {
 /* The server's database was wiped or replaced (cold start). Local data
    belongs to the old one and must not leak into the new one. */
 function databaseReplaced() {
-  try { localStorage.removeItem(KEY); localStorage.removeItem(SYNC_KEY); } catch (e) {}
+  try { localStorage.removeItem(KEY); localStorage.removeItem(SYNC_KEY); localStorage.removeItem('uc_cashier_tokens'); } catch (e) {}
   token.set('');
   toast('Database server sudah diganti — memuat ulang…', 'warn');
   setTimeout(() => location.reload(), 900);

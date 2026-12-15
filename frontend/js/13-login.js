@@ -9,6 +9,10 @@
    ===================================================================== */
 let loginTab = 'cashier';
 function renderLogin() {
+  fixPkg();
+  const pkgs = enabledPkgs();
+  const noPkgs = !pkgs.length;                 // owner signed up but has not picked packages yet
+  if (noPkgs) loginTab = 'owner';
   const sh = activeShift();
   const staff = S.staff.filter((s) => s.active);
   // an open shift belongs to one package: the cashier side is locked to it
@@ -29,10 +33,11 @@ function renderLogin() {
       <div class="row between small muted"><span>${isOnline() ? 'Tersambung ke server · data aman tersimpan' : 'Offline · kasir yang sudah pernah masuk di perangkat ini tetap bisa lanjut'}</span><button class="btn ghost sm" onclick="toggleTheme()">${ic(currentTheme() === 'dark' ? 'sun' : 'moon', 15)} Tema</button></div>
     </div>
     <div class="pane"><div class="box">
-      <label class="lbl">Paket</label>
-      <div class="pkgpick" role="radiogroup" aria-label="Paket">${[['store', 'Store', 'Kafe, FnB, minimarket'], ['service', 'Service', 'Rental PS & biliar']].map(([k, n, d]) => `<button role="radio" aria-checked="${S.pkg === k}" class="pkgopt ${S.pkg === k ? 'on' : ''}" ${lockPkg && S.pkg !== k ? 'disabled' : ''} onclick="pickPkg('${k}')"><b>${ic(k === 'store' ? 'pos' : 'floor', 16)}${n} Package</b><span class="small muted">${d}</span></button>`).join('')}</div>
+      ${pkgs.length > 1 ? `<label class="lbl">Paket</label>
+      <div class="pkgpick" role="radiogroup" aria-label="Paket">${[['store', 'Store', 'Kafe, FnB, minimarket'], ['service', 'Service', 'Rental PS & biliar']].map(([k, n, d]) => `<button role="radio" aria-checked="${S.pkg === k}" class="pkgopt ${S.pkg === k ? 'on' : ''}" ${lockPkg && S.pkg !== k ? 'disabled' : ''} onclick="pickPkg('${k}')"><b>${ic(k === 'store' ? 'pos' : 'floor', 16)}${n} Package</b><span class="small muted">${d}</span></button>`).join('')}</div>` : ''}
+      ${noPkgs ? `<div class="note small mb">Akun owner sudah dibuat. Masuk sebagai Owner untuk memilih paket dan memberi nama usaha.</div>` : ''}
       ${lockPkg ? `<div class="note small mb" style="margin-top:-8px">Shift ${esc(sh.cashier)} masih terbuka di paket ini. Tutup shift dulu untuk ganti paket.</div>` : ''}
-      <div class="seg mb" role="tablist"><button class="${loginTab === 'cashier' ? 'on' : ''}" onclick="loginTab='cashier';renderLogin()">Kasir</button><button class="${loginTab === 'owner' ? 'on' : ''}" onclick="loginTab='owner';renderLogin()">Owner</button></div>
+      <div class="seg mb" role="tablist"><button class="${loginTab === 'cashier' ? 'on' : ''}" ${noPkgs ? 'disabled' : ''} onclick="loginTab='cashier';renderLogin()">Kasir</button><button class="${loginTab === 'owner' ? 'on' : ''}" onclick="loginTab='owner';renderLogin()">Owner</button></div>
       ${loginTab === 'cashier' ? (sh ? `
         <div class="card">
           <h2>Lanjutkan shift</h2>
@@ -55,7 +60,9 @@ function renderLogin() {
         <div class="card">
           <h2>Masuk Owner</h2>
           <p class="muted small">Akses penuh: laporan, harga, stok, staf, persetujuan void, verifikasi kas.</p>
-          <div class="field"><label class="lbl" for="opass">Password</label><input class="in" id="opass" type="password" autofocus onkeydown="if(event.key==='Enter')ownerLogin()"></div>
+          <div class="field"><label class="lbl" for="oemail">Email</label><input class="in" id="oemail" type="email" autocomplete="username" value="${esc(rememberedEmail())}" ${rememberedEmail() ? '' : 'autofocus'} onkeydown="if(event.key==='Enter')$('opass').focus()"></div>
+          <div class="field"><label class="lbl" for="opass">Password</label><input class="in" id="opass" type="password" autocomplete="current-password" ${rememberedEmail() ? 'autofocus' : ''} onkeydown="if(event.key==='Enter')ownerLogin()"></div>
+          <label class="row small mb"><input type="checkbox" id="oremember" checked> Ingat perangkat ini (tetap masuk ±30 hari)</label>
           <button class="btn primary block lg" onclick="ownerLogin()">Masuk</button>
         </div>`}
     </div></div></div>`;
@@ -135,10 +142,11 @@ async function authCashier(staffId, pin) {
   }
 }
 
-async function authOwner(password) {
+async function authOwner(email, password, remember) {
   try {
-    const res = await api.loginOwner(password);
+    const res = await api.loginOwner(email, password, remember);
     token.set(res.token);
+    rememberEmail(res.email || email);
     netDown = false;
     return true;
   } catch (e) {
@@ -160,9 +168,11 @@ let authBusy = false;
 async function busy(fn) {
   if (authBusy) return;
   authBusy = true;
-  document.querySelectorAll('.login .btn.primary').forEach((b) => { b.disabled = true; });
+  // only the buttons on screen now: a screen drawn meanwhile keeps its own state
+  const btns = [...document.querySelectorAll('.login .btn.primary, .modal .btn.primary')].filter((b) => !b.disabled);
+  btns.forEach((b) => { b.disabled = true; });
   try { await fn(); } catch (e) { loginFailed(e); }
-  finally { authBusy = false; document.querySelectorAll('.login .btn.primary').forEach((b) => { b.disabled = false; }); }
+  finally { authBusy = false; btns.forEach((b) => { b.disabled = false; }); ppButton(); }
 }
 
 function openShift() { return busy(doOpenShift); }
@@ -193,8 +203,10 @@ async function doResumeShift() {
 }
 function ownerLogin() { return busy(doOwnerLogin); }
 async function doOwnerLogin() {
-  if (!$('opass').value) { toast('Isi password', 'warn'); return; }
-  if (!await authOwner($('opass').value)) { toast('Password salah', 'danger'); $('opass').value = ''; $('opass').focus(); return; }
+  const email = $('oemail').value.trim();
+  if (!email) { toast('Isi email', 'warn'); $('oemail').focus(); return; }
+  if (!$('opass').value) { toast('Isi password', 'warn'); $('opass').focus(); return; }
+  if (!await authOwner(email, $('opass').value, $('oremember').checked)) { toast('Email atau password salah', 'danger'); $('opass').value = ''; $('opass').focus(); return; }
   S.session = { role: 'owner', name: 'Owner' }; save();
   await afterLogin();
   UI.page = null; render();
@@ -207,60 +219,125 @@ async function logout() {
   if (canSync()) { try { await pushNow(); await api.logout(); } catch (e) {} }
   S.session = null; token.set(''); save(); loginTab = 'owner'; render();
 }
+/* A device the owner has signed in on opens on the Owner tab; a till with
+   an open shift (or no remembered owner) opens on the cashier tab. */
+function defaultLoginTab() { loginTab = rememberedEmail() && !activeShift() ? 'owner' : 'cashier'; }
 
 /* =====================================================================
-   FIRST RUN — create the owner (POST /api/setup)
+   FIRST RUN
+   1. renderSetup()        create the owner account: email + password
+                           (POST /api/setup, plus SETUP_CODE in production)
+   2. renderPackagePick()  choose Store, Service or both, and name each
+                           (PUT /api/settings/packages)
+   After that the link opens the normal login (or straight into the app
+   while the owner's "remember this device" login is valid).
    ===================================================================== */
-function renderSetup() {
+function setupShell(step, title, sub, body) {
   applyTheme();
-  const needsCode = PUB && PUB.needsCode;
   $('root').innerHTML = `<div class="login">
     <div class="hero">
-      <div class="row"><div class="logo">U</div><div><b>Universal Cashier</b><div class="small muted">Setup pertama</div></div></div>
+      <div class="row"><div class="logo">U</div><div><b>Universal Cashier</b><div class="small muted">Setup pertama · langkah ${step} dari 2</div></div></div>
       <div>
-        <h1 class="fill-text" style="font-size:30px;line-height:1.15;max-width:440px">Selamat datang. Siapkan toko Anda.</h1>
-        <p class="muted" style="max-width:440px">Buat password Owner dan beri nama usaha. Setelah ini, tambah produk, kasir, dan stasiun dari menu Owner. Semua data tersimpan di server.</p>
-        <ol class="small muted" style="max-width:440px;line-height:1.8;padding-left:18px">
-          <li>Buat akun Owner (langkah ini)</li><li>Tambah produk & harga</li><li>Tambah kasir + PIN di menu Staf</li><li>Atur brand, logo & gambar QRIS di Pengaturan</li>
+        <h1 class="fill-text" style="font-size:30px;line-height:1.15;max-width:440px">${title}</h1>
+        <p class="muted" style="max-width:440px">${sub}</p>
+        <ol class="small muted" style="max-width:440px;line-height:1.9;padding-left:18px">
+          <li ${step === 1 ? 'style="color:var(--text);font-weight:600"' : ''}>Buat akun Owner</li>
+          <li ${step === 2 ? 'style="color:var(--text);font-weight:600"' : ''}>Pilih paket & beri nama usaha</li>
+          <li>Tambah produk, kasir, dan QRIS dari menu Owner</li>
         </ol>
       </div>
       <div class="small muted">Universal Cashier v${APP_VERSION}</div>
     </div>
-    <div class="pane"><div class="box"><div class="card">
+    <div class="pane"><div class="box">${body}</div></div></div>`;
+  const f = document.querySelector('[autofocus]'); if (f) f.focus();
+}
+
+function renderSetup() {
+  const needsCode = PUB && PUB.needsCode;
+  setupShell(1, 'Selamat datang. Buat akun Owner.', 'Akun Owner punya akses penuh: produk, harga, kasir, laporan, dan persetujuan. Semua data tersimpan di server.', `
+    <div class="card">
       <h2>Buat akun Owner</h2>
-      ${needsCode ? `<div class="field"><label class="lbl" for="su-code">Kode setup</label><input class="in" id="su-code" autocomplete="one-time-code" placeholder="Dari environment SETUP_CODE"><div class="small muted" style="margin-top:4px">Kode yang diisi saat deploy, supaya orang lain tidak bisa mengambil alih toko baru ini.</div></div>` : ''}
-      <div class="field"><label class="lbl" for="su-store">Nama usaha — Store Package</label><input class="in" id="su-store" placeholder="mis. Kopi Senja" maxlength="80"></div>
-      <div class="field"><label class="lbl" for="su-service">Nama usaha — Service Package</label><input class="in" id="su-service" placeholder="mis. Arena PS Senja (boleh dikosongkan)" maxlength="80"></div>
-      <div class="field"><label class="lbl" for="su-p1">Password Owner</label><input class="in" id="su-p1" type="password" autocomplete="new-password" placeholder="Minimal 8 karakter"></div>
+      <p class="muted small">Dipakai untuk masuk sebagai Owner di perangkat mana pun.</p>
+      ${needsCode ? `<div class="field"><label class="lbl" for="su-code">Kode setup</label><input class="in" id="su-code" autocomplete="one-time-code" autofocus placeholder="Dari environment SETUP_CODE"><div class="small muted" style="margin-top:4px">Kode yang diisi saat deploy, supaya orang lain tidak bisa mengambil alih toko baru ini.</div></div>` : ''}
+      <div class="field"><label class="lbl" for="su-email">Email</label><input class="in" id="su-email" type="email" autocomplete="username" ${needsCode ? '' : 'autofocus'} placeholder="nama@email.com"></div>
+      <div class="field"><label class="lbl" for="su-p1">Password</label><input class="in" id="su-p1" type="password" autocomplete="new-password" placeholder="Minimal 8 karakter"></div>
       <div class="field"><label class="lbl" for="su-p2">Ulangi password</label><input class="in" id="su-p2" type="password" autocomplete="new-password" onkeydown="if(event.key==='Enter')doSetupClick()"></div>
-      <button class="btn primary block lg" onclick="doSetupClick()">Buat & masuk</button>
-      <p class="small muted mt">Simpan password ini baik-baik. Password bisa diganti nanti dari menu Staf.</p>
-    </div></div></div></div>`;
-  const f = $(needsCode ? 'su-code' : 'su-store'); if (f) f.focus();
+      <button class="btn primary block lg" onclick="doSetupClick()">Buat akun</button>
+      <p class="small muted mt">Email dan password ini dipakai untuk masuk sebagai Owner. Perangkat ini akan mengingat email Anda.</p>
+    </div>`);
 }
 function doSetupClick() { return busy(doSetup); }
 async function doSetup() {
-  const p1 = $('su-p1').value, p2 = $('su-p2').value;
+  const email = $('su-email').value.trim(), p1 = $('su-p1').value, p2 = $('su-p2').value;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast('Email tidak valid', 'warn'); $('su-email').focus(); return; }
   if (p1.length < 8) { toast('Password minimal 8 karakter', 'warn'); return; }
   if (p1 !== p2) { toast('Ulangan password tidak sama', 'warn'); return; }
-  const store = $('su-store').value.trim();
-  if (!store) { toast('Isi nama usaha', 'warn'); return; }
   let res;
   try {
-    res = await api.setup({ code: $('su-code') ? $('su-code').value.trim() : undefined, password: p1, biz: { store, service: $('su-service').value.trim() || store } });
+    res = await api.setup({ code: $('su-code') ? $('su-code').value.trim() : undefined, email, password: p1 });
   } catch (e) {
     if (e instanceof ApiOffline) throw new Error('Tidak ada koneksi ke server');
     if (e instanceof ApiError && e.status === 409) { toast(e.message, 'warn'); setTimeout(() => location.reload(), 900); return; }
     throw new Error(e.message);
   }
   token.set(res.token);
+  rememberEmail(email.toLowerCase());
   PUB = { ...PUB, setup: true };
   SY = freshSync(PUB.dbId);
   S.session = { role: 'owner', name: 'Owner' };
   await pullNow();
   save();
-  UI.page = 'dash';
-  render();
-  toast('Toko siap. Mulai dengan menambah produk dan kasir.', 'ok');
+  render();                                    // -> renderPackagePick (no packages yet)
 }
 
+/* Step 2: a checklist. Ticking a package shows its business-name field. */
+function renderPackagePick() {
+  if (!UI.pp) UI.pp = { store: { on: false, name: '' }, service: { on: false, name: '' } };
+  setupShell(2, 'Pilih paket yang dipakai.', 'Satu usaha bisa memakai salah satu atau keduanya — misalnya kafe dengan area rental PS. Paket bisa ditambah atau dimatikan nanti di Pengaturan.', `
+    <div class="card">
+      <h2>Pilih paket</h2>
+      <p class="muted small">Centang satu atau keduanya, lalu isi nama usahanya.</p>
+      <div id="pp-list"></div>
+      <button class="btn primary block lg mt" id="pp-go" onclick="savePackagesClick()">Lanjutkan</button>
+      <div class="row between small muted mt"><span>Masuk sebagai Owner</span><button class="btn ghost sm" onclick="logout()">Keluar</button></div>
+    </div>`);
+  paintPackagePick();
+}
+function packageChecklist(prefix) {
+  const d = UI.pp;
+  return [['store', 'Store Package', 'Kafe, FnB, minimarket — scan barcode, varian minuman, resep & stok bahan.', 'pos', 'mis. Kopi Senja'],
+    ['service', 'Service Package', 'Rental PS & biliar — timer stasiun, paket/open billing, tab snack.', 'floor', 'mis. Arena PS Senja']].map(([k, title, desc, icon, ph]) => `
+    <div class="pkgopt ${d[k].on ? 'on' : ''}" style="display:block;width:100%;text-align:left;margin-bottom:10px;cursor:pointer" onclick="ppToggle('${k}')">
+      <div class="row" style="gap:10px;align-items:flex-start"><input type="checkbox" ${d[k].on ? 'checked' : ''} onclick="event.stopPropagation();ppToggle('${k}')" style="margin-top:3px" aria-label="${title}">
+        <span><b>${ic(icon, 16)} ${title}</b><br><span class="small muted">${desc}</span></span></div>
+      ${d[k].on ? `<div class="field" style="margin:10px 0 0" onclick="event.stopPropagation()"><label class="lbl" for="${prefix}-${k}">Nama usaha</label><input class="in" id="${prefix}-${k}" maxlength="80" placeholder="${ph}" value="${esc(d[k].name)}" oninput="UI.pp.${k}.name=this.value;ppButton()" onkeydown="if(event.key==='Enter')savePackagesClick()"></div>` : ''}
+    </div>`).join('');
+}
+function ppToggle(k) {
+  UI.pp[k].on = !UI.pp[k].on;
+  paintPackagePick();
+  const f = $('pp-' + k) || $('ppm-' + k); if (UI.pp[k].on && f) f.focus();
+}
+function paintPackagePick() {
+  if ($('pp-list')) $('pp-list').innerHTML = packageChecklist('pp');
+  if ($('ppm-list')) $('ppm-list').innerHTML = packageChecklist('ppm');
+  ppButton();
+}
+const ppReady = () => { const d = UI.pp; const on = ['store', 'service'].filter((k) => d[k].on); return on.length && on.every((k) => d[k].name.trim()); };
+function ppButton() { const b = $('pp-go') || $('ppm-go'); if (b) b.disabled = !ppReady(); }
+function savePackagesClick() { return busy(savePackages); }
+async function savePackages() {
+  if (!ppReady()) { toast('Centang paket dan isi nama usahanya', 'warn'); return; }
+  const d = UI.pp, packages = ['store', 'service'].filter((k) => d[k].on);
+  const names = Object.fromEntries(packages.map((k) => [k, d[k].name.trim()]));
+  if (!canSync()) { toast('Butuh koneksi ke server', 'warn'); return; }
+  try { await api.setPackages(packages, names); }
+  catch (e) { if (e instanceof ApiOffline) throw new Error('Tidak ada koneksi ke server'); throw new Error(e.message); }
+  const fromSettings = !!$('ppm-list');
+  await pullNow();
+  if (!S.pkg || !packages.includes(S.pkg)) S.pkg = packages[0];
+  UI.pp = null; closeModal(); save();
+  if (!fromSettings) UI.page = 'dash';
+  render();
+  toast(fromSettings ? 'Paket disimpan' : `Siap! ${packages.map((k) => names[k]).join(' & ')}. Mulai dengan menambah produk dan kasir.`, 'ok');
+}

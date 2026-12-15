@@ -44,6 +44,8 @@ function bootError(e, offline) {
 
     // a cashier session without an open shift is invalid (shift closed elsewhere)
     if (S.session && S.session.role === 'cashier' && !activeShift()) S.session = null;
+    fixPkg();
+    defaultLoginTab();                  // the owner's own device opens on the Owner tab
     render();
     if (source === 'cache') toast('Offline — memakai data terakhir di perangkat ini', 'warn');
     if (source === 'server' && hasToken()) { pushNow(); scheduleFlush(); }

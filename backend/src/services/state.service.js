@@ -25,7 +25,7 @@ import { config } from '../config.js';
 import { ApiError } from '../lib/errors.js';
 import { COLL, DOC_KEYS, SERVER_ONLY_DOCS, CLIENT_DOCS, LOG_CAP, getArr } from '../db/collections.js';
 import { normalize } from '../db/schema.js';
-import { defaultBrand } from '../db/defaults.js';
+import { defaultBrand, normBiz } from '../db/defaults.js';
 
 /* ---------------- what leaves the server ---------------- */
 export const publicStaff = (s) => ({ id: s.id, name: s.name, active: s.active !== false, hasPin: !!s.pinHash });
@@ -98,7 +98,10 @@ export function cleanDoc(key, value) {
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw ApiError.badRequest(`${key} harus berupa objek`);
   if (key === 'biz') {
-    return { store: String(value.store ?? '').trim().slice(0, 80) || 'Toko Saya', service: String(value.service ?? '').trim().slice(0, 80) || 'Venue Saya' };
+    // an older device may send biz without `packages`: keep the server's
+    const b = normBiz(value, db.data.biz.packages);
+    if (!b.packages.length && db.data.biz.packages.length) b.packages = db.data.biz.packages.slice();
+    return b;
   }
   if (key === 'brand') {
     const out = {};

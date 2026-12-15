@@ -31,16 +31,16 @@ Everything is JSON. Except for `health`, `public`, `setup` and the two logins, *
 No auth. What the login screen needs, nothing secret:
 ```json
 → { "dbId": "7f1c…", "version": 42, "setup": true, "needsCode": false,
-    "biz": { "store": "Kopi Senja", "service": "Arena Senja" },
+    "biz": { "store": "Kopi Senja", "service": "Arena Senja", "packages": ["store", "service"] },
     "brand": { "store": { … no qris … }, "service": { … } },
     "staff": [ { "id": "c_…", "name": "Qori", "active": true, "hasPin": true } ],
     "openShifts": [ { "id": "sh_…", "pkg": "store", "cashier": "Qori", "openAt": … } ],
     "historyDays": 62, "serverTime": … }
 ```
-`dbId` changes when the database is wiped (`npm run db:reset`); the app then drops its local copy.
+`biz.packages` is `[]` between account creation and the package step. The owner's email is never included. `dbId` changes when the database is wiped (`npm run db:reset`); the app then drops its local copy.
 
 ### `POST /api/setup`
-First run only. `{ "code": "<SETUP_CODE>", "password": "min 8 chars", "biz": { "store": "…", "service": "…" } }` → **201** `{ token }` (an owner token). **409** once a shop exists, **401** wrong code, **503** when production has no `SETUP_CODE`. `code` is required in production and whenever `SETUP_CODE` is set.
+First run only. `{ "code": "<SETUP_CODE>", "email": "owner@example.com", "password": "min 8 chars" }` → **201** `{ token }` (an owner token, valid `OWNER_REMEMBER_DAYS`). The business has no package yet (`biz.packages: []`); the app's next step is `PUT /api/settings/packages`. **409** once a shop exists, **401** wrong code, **503** when production has no `SETUP_CODE`. `code` is required in production and whenever `SETUP_CODE` is set.
 
 ---
 
@@ -54,13 +54,13 @@ After `AUTH_MAX_FAILS` (5) wrong attempts the account is locked for `AUTH_LOCK_M
 `{ "staffId": "c_…", "pin": "1234" }` → `{ token, staff: { id, name } }`
 
 ### `POST /api/auth/owner`
-`{ "password": "…" }` → `{ token }`
+`{ "email": "…", "password": "…", "remember": true }` → `{ token, email }`. Email is case-insensitive; a wrong email or password both answer **401** "Email atau password salah". `remember` makes the token last `OWNER_REMEMBER_DAYS` (30) instead of `TOKEN_TTL_HOURS`. A shop set up before owner emails existed records the email used at its first successful login.
 
 ### `POST /api/auth/logout`
 Stateless: the app forgets its token.
 
 ### `GET /api/auth/me`
-`→ { user: { role, name, staffId? } | null }`
+`→ { user: { role, name, staffId? } | null, email? }` (`email` for the owner only)
 
 ---
 
@@ -389,8 +389,11 @@ Accepts `biz`, `rates`, `happy`, `equip`; each is merged, not replaced.
 ### `PUT /api/settings/brand/:pkg` — owner
 Colour, logo, QRIS image and receipt info for one package. Images are data URLs: logo ≤ ~300KB, QRIS ≤ ~700KB.
 
+### `PUT /api/settings/packages` — owner
+`{ "packages": ["store", "service"], "names": { "store": "Kopi Senja", "service": "Arena Senja" } }` → `{ biz }`. At least one package, each with a name. Turning a package off hides it (its data stays); **409** while it has an open shift.
+
 ### `POST /api/settings/password` — owner
-`{ "current": "…", "password": "min 8 chars" }` → `{ ok, token }`. Every other owner session is signed out; use the returned token.
+`{ "current": "…", "password"?: "min 8 chars", "email"?: "…" }` → `{ ok, email, token }`. Changes the password, the login email, or both. A new password signs every other owner session out; use the returned token.
 
 ---
 
