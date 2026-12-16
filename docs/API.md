@@ -456,9 +456,10 @@ Voided transactions are excluded from every report.
 No auth. **200** when configured and the database answers, **503** otherwise:
 ```json
 → { "ok": true, "env": "production", "vercel": true, "store": "postgres", "problems": [],
-    "serverTime": …, "db": { "ok": true, "version": 42, "latencyMs": 9 } }
+    "serverTime": …, "build": { "commit": "934e6a6", "branch": "main", "target": "production" },
+    "db": { "ok": true, "version": 42, "latencyMs": 9 } }
 ```
-`problems` names missing environment variables. Open it right after deploying.
+`problems` names missing environment variables. `build` (Vercel only) says which commit and branch is answering — if it is not the commit you just pushed, the domain still points at an older deployment. Open it right after deploying.
 
 ---
 

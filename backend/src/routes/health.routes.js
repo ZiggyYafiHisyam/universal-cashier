@@ -19,6 +19,14 @@ healthRoutes.get('/', async (req, res) => {
     problems,
     serverTime: Date.now(),
   };
+  // which build is answering (set by Vercel on git deployments)
+  if (process.env.VERCEL_GIT_COMMIT_SHA) {
+    out.build = {
+      commit: process.env.VERCEL_GIT_COMMIT_SHA.slice(0, 7),
+      branch: process.env.VERCEL_GIT_COMMIT_REF || null,
+      target: process.env.VERCEL_ENV || null,
+    };
+  }
   const t0 = Date.now();
   try {
     const st = await getStore();

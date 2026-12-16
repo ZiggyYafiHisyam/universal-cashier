@@ -27,7 +27,7 @@ Docs: [API](docs/API.md) · [Architecture](docs/ARCHITECTURE.md) · [Data model]
    | `SETUP_CODE` | any code you choose; asked once on the first screen |
 
    Everything else is optional — see [.env.example](.env.example).
-4. **Redeploy**, then open `https://<deployment>/api/health`. It should say `"ok": true, "store": "postgres"`; if not, `problems` names what is missing.
+4. **Redeploy**, then open `https://<deployment>/api/health`. It should say `"ok": true, "store": "postgres"`; if not, `problems` names what is missing. `build.commit` shows which commit is live.
 5. Open the app → **Setup pertama**:
    1. *Buat akun Owner*: setup code, email, password.
    2. *Pilih paket*: tick Store, Service or both; a *Nama usaha* field appears under each ticked package → *Lanjutkan*.
