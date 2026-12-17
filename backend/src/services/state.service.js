@@ -25,10 +25,10 @@ import { config } from '../config.js';
 import { ApiError } from '../lib/errors.js';
 import { COLL, DOC_KEYS, SERVER_ONLY_DOCS, CLIENT_DOCS, LOG_CAP, getArr } from '../db/collections.js';
 import { normalize } from '../db/schema.js';
-import { defaultBrand, normBiz } from '../db/defaults.js';
+import { defaultBrand, normBiz, staffPkgs } from '../db/defaults.js';
 
 /* ---------------- what leaves the server ---------------- */
-export const publicStaff = (s) => ({ id: s.id, name: s.name, active: s.active !== false, hasPin: !!s.pinHash });
+export const publicStaff = (s) => ({ id: s.id, name: s.name, active: s.active !== false, hasPin: !!s.pinHash, pkgs: staffPkgs(s) });
 
 function clientValue(key, value) {
   return value;
@@ -120,7 +120,7 @@ export function cleanDoc(key, value) {
 }
 
 /* What a cashier's push is allowed to change on an existing record. */
-function sanitizeForCashier(coll, rec, existing) {
+function sanitizeForCashier(coll, rec, existing, user) {
   if (coll.startsWith('product.') || coll.startsWith('ingredient.')) {
     if (!existing) return null;                                  // cashiers do not create products
     const stock = Number(rec.stock);
@@ -131,6 +131,10 @@ function sanitizeForCashier(coll, rec, existing) {
     return { ...existing, maint: !!rec.maint };
   }
   if (coll === 'shifts') {
+    if (!existing) {                                             // a new shift: only in a package this cashier works in
+      const st = db.data.staff.find((s) => s.id === user.staffId);
+      if (!st || !staffPkgs(st).includes(rec.pkg)) return null;
+    }
     return { ...rec, verified: existing ? !!existing.verified : false, verifiedAt: existing ? existing.verifiedAt ?? null : null };
   }
   if (coll === 'requests') {
@@ -211,7 +215,7 @@ export function applyPush(body, user) {
     const i = arr.findIndex((x) => x && String(x.id) === rec.id);
     const existing = i >= 0 ? arr[i] : null;
     if (c.name === 'logs' && existing) continue;                     // the activity log is write-once
-    const next = role === 'cashier' ? sanitizeForCashier(c.name, rec, existing) : rec;
+    const next = role === 'cashier' ? sanitizeForCashier(c.name, rec, existing, user) : rec;
     if (!next) { ignored.push(`${c.name}:${rec.id}`); continue; }
     if (i >= 0) arr[i] = next;
     else if (c.name === 'logs') arr.unshift(next);

@@ -119,6 +119,19 @@ try {
   const C1 = addC.body.id;
   check((await POST('/staff', { name: 'qori', pin: '1111' })).status === 409, 'nama kasir kembar ditolak 409');
   check((await POST('/staff', { name: 'Budi', pin: '12' })).status === 400, 'PIN < 4 angka ditolak 400');
+  check(addC.body.pkgs.join() === 'store,service', 'kasir tanpa pilihan paket ikut semua paket yang dipakai');
+  check((await PATCH(`/staff/${C1}`, { pkgs: ['store'] })).body.pkgs.join() === 'store', 'Qori hanya kasir Store Package');
+  check((await PATCH(`/staff/${C1}`, { pkgs: [] })).status === 400, 'kasir tanpa paket ditolak 400');
+  const svc = await POST('/staff', { name: 'Sari', pin: '2468', pkgs: ['service'] });
+  check(svc.status === 201 && svc.body.pkgs.join() === 'service', 'tambah kasir Sari khusus Service Package');
+  const pubStaff = (await GET('/public')).body.staff;
+  check(pubStaff.find((s) => s.name === 'Qori').pkgs.join() === 'store' && pubStaff.find((s) => s.name === 'Sari').pkgs.join() === 'service', '/public menyebut paket tiap kasir');
+  check((await POST('/auth/cashier', { staffId: svc.body.id, pin: '2468', pkg: 'store' })).status === 403, 'kasir Service tidak bisa masuk ke Store (403)');
+  const sariTok = await POST('/auth/cashier', { staffId: svc.body.id, pin: '2468', pkg: 'service' });
+  check(sariTok.status === 200, 'kasir Service masuk ke Service Package');
+  { const keep = auth; auth = sariTok.body.token;
+    check((await POST('/shifts', { pkg: 'store', openCash: 0 })).status === 403, 'kasir Service tidak bisa buka shift Store (403)');
+    auth = keep; }
 
   const fixture = {
     'ingredient.store': [

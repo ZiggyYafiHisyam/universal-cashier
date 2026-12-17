@@ -33,7 +33,7 @@ No auth. What the login screen needs, nothing secret:
 → { "dbId": "7f1c…", "version": 42, "setup": true, "needsCode": false,
     "biz": { "store": "Kopi Senja", "service": "Arena Senja", "packages": ["store", "service"] },
     "brand": { "store": { … no qris … }, "service": { … } },
-    "staff": [ { "id": "c_…", "name": "Qori", "active": true, "hasPin": true } ],
+    "staff": [ { "id": "c_…", "name": "Qori", "active": true, "hasPin": true, "pkgs": ["store"] } ],
     "openShifts": [ { "id": "sh_…", "pkg": "store", "cashier": "Qori", "openAt": … } ],
     "historyDays": 62, "serverTime": … }
 ```
@@ -51,7 +51,7 @@ PINs and the owner password are stored as scrypt hashes. Tokens are HMAC-signed 
 After `AUTH_MAX_FAILS` (5) wrong attempts the account is locked for `AUTH_LOCK_MINUTES` (5), doubling each time up to an hour → **429**.
 
 ### `POST /api/auth/cashier`
-`{ "staffId": "c_…", "pin": "1234" }` → `{ token, staff: { id, name } }`
+`{ "staffId": "c_…", "pin": "1234", "pkg": "store" }` → `{ token, staff: { id, name } }`. `pkg` (optional) is the package the shift is for: **403** when the cashier does not work in it.
 
 ### `POST /api/auth/owner`
 `{ "email": "…", "password": "…", "remember": true }` → `{ token, email }`. Email is case-insensitive; a wrong email or password both answer **401** "Email atau password salah". `remember` makes the token last `OWNER_REMEMBER_DAYS` (30) instead of `TOKEN_TTL_HOURS`. A shop set up before owner emails existed records the email used at its first successful login.
@@ -240,7 +240,7 @@ Adds `tx`: every transaction in the shift, oldest first.
 { "pkg": "store", "openCash": 300000, "denomsOpen": { "50000": 2, "20000": 5, … } }
 → 201 the shift
 ```
-The cashier is taken from the token, not the body. **409** if that package already has an open shift.
+The cashier is taken from the token, not the body. **403** if the cashier does not work in that package; **409** if that package already has an open shift. Each package has its own shift, so the shop and the venue can both be open at once.
 
 ### `POST /api/shifts/:id/close`
 ```json
@@ -357,15 +357,15 @@ The counted figure becomes the new stock, and the difference is kept on record �
 
 ### `GET /api/staff`
 ```json
-→ { "rows": [ { "id": "c_…", "name": "Qori", "active": true, "hasPin": true, "onShift": false } ] }
+→ { "rows": [ { "id": "c_…", "name": "Qori", "active": true, "hasPin": true, "pkgs": ["store"], "onShift": false } ] }
 ```
-**PINs never leave the server** (they are stored as hashes). `hasPin` is as close as it gets.
+**PINs never leave the server** (they are stored as hashes). `hasPin` is as close as it gets. `pkgs` = the packages the cashier works in: the app lists them, and lets them open a shift, only there.
 
 ### `POST /api/staff` — owner
-`{ "name": "Rina", "pin": "4321", "active": true }` — PIN 4–6 digits; duplicate names → **409**.
+`{ "name": "Rina", "pin": "4321", "active": true, "pkgs": ["service"] }` — PIN 4–6 digits; names are unique across both packages (**409**); `pkgs` defaults to every package the business uses, and an empty list → **400**.
 
 ### `PATCH /api/staff/:id` — owner
-Change `name`, `pin` (blank = keep) or `active`. A new PIN or deactivation signs that cashier's devices out. **409** renaming / deactivating mid-shift.
+Change `name`, `pin` (blank = keep), `active` or `pkgs`. A new PIN, deactivation or a removed package signs that cashier's devices out. **409** renaming / deactivating mid-shift, or removing the package they have a shift open in.
 
 ### `DELETE /api/staff/:id` — owner
 **409** mid-shift. Their past transactions stay.

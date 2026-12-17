@@ -52,7 +52,9 @@ export const PRODUCT_FIELDS = ['name', 'cat', 'price', 'stock', 'min', 'fnb', 'b
 /* Ingredient  { id, name, unit, stock, min, cost } — cost is Rp per unit */
 export const INGREDIENT_FIELDS = ['name', 'unit', 'stock', 'min', 'cost'];
 
-/* Staff  { id, name, pinHash, active, gen, fails, lockUntil }
+/* Staff  { id, name, pkgs, pinHash, active, gen, fails, lockUntil }
+   pkgs: the packages this cashier works in (['store'], ['service'] or both;
+   missing on cashiers saved before it existed = both)
    pinHash/fails/lockUntil never leave the server; clients see
    { id, name, active, hasPin }. `gen` bumps when the PIN changes or the
    cashier is deactivated, which invalidates their open tokens. */

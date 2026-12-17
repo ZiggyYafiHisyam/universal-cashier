@@ -33,11 +33,17 @@ function decide(id, ok) {
    and never come back. These screens talk to /api/staff and
    /api/settings/password directly, then pull the result. */
 const needServer = () => { if (canSync()) return true; toast('Butuh koneksi ke server', 'warn'); return false; };
+/* Each package is its own business: the list shows the cashiers of the
+   package the owner is looking at. A cashier can work in both. */
+const pkgShort = (p) => (p === 'store' ? 'Store' : 'Service');
 function staffPage() {
+  const two = enabledPkgs().length > 1;
+  const list = staffIn(S.pkg);
+  const since = Date.now() - 30 * 86400000;
   return `<div class="grid g2" style="align-items:start">
-    <div class="card flush"><div class="card-h" style="padding:16px 16px 0"><h2>Kasir</h2><button class="btn sm primary" onclick="editStaff()">+ Kasir</button></div>
+    <div class="card flush"><div class="card-h" style="padding:16px 16px 0"><div><h2>Kasir · ${esc(bizName())}</h2>${two ? `<p class="small muted" style="margin:2px 0 0">Hanya kasir ${PKG_LABEL[S.pkg]}. Ganti paket di bar atas untuk melihat kasir ${pkgShort(S.pkg === 'store' ? 'service' : 'store')}.</p>` : ''}</div><button class="btn sm primary" onclick="editStaff()">+ Kasir</button></div>
       <table class="t"><thead><tr><th>Nama</th><th>PIN</th><th>Status</th><th class="r">Transaksi 30 hr</th><th></th></tr></thead><tbody>
-      ${S.staff.length ? S.staff.map((s) => `<tr><td><b>${esc(s.name)}</b></td><td class="num muted">••••</td><td>${s.active ? '<span class="badge ok">Aktif</span>' : '<span class="badge">Nonaktif</span>'}</td><td class="r num">${S.tx.filter((t) => t.cashier === s.name && t.at > Date.now() - 30 * 86400000).length}</td><td class="r"><button class="btn sm" onclick="editStaff('${s.id}')">Ubah</button></td></tr>`).join('') : '<tr><td colspan="5"><div class="empty">Belum ada kasir. Klik <b>+ Kasir</b>.</div></td></tr>'}
+      ${list.length ? list.map((s) => `<tr><td><b>${esc(s.name)}</b>${two && staffPkgsOf(s).length > 1 ? ' <span class="badge">Store + Service</span>' : ''}</td><td class="num muted">••••</td><td>${s.active ? '<span class="badge ok">Aktif</span>' : '<span class="badge">Nonaktif</span>'}</td><td class="r num">${S.tx.filter((t) => t.cashier === s.name && t.pkg === S.pkg && t.at > since).length}</td><td class="r"><button class="btn sm" onclick="editStaff('${s.id}')">Ubah</button></td></tr>`).join('') : `<tr><td colspan="5"><div class="empty">Belum ada kasir di ${PKG_LABEL[S.pkg]}. Klik <b>+ Kasir</b>.</div></td></tr>`}
       </tbody></table>
       <p class="small muted" style="padding:0 16px 12px">PIN disimpan terenkripsi di server. Lupa PIN? Ubah kasirnya dan isi PIN baru — perangkat yang memakai PIN lama otomatis keluar.</p></div>
     <div class="card">
@@ -67,9 +73,12 @@ async function changeOwnerPassword() {
   } catch (e) { toast(e.message, 'danger'); }
 }
 function editStaff(id) {
-  const s = id ? S.staff.find((x) => x.id === id) : { name: '', active: true };
+  const s = id ? S.staff.find((x) => x.id === id) : { name: '', active: true, pkgs: [S.pkg] };
   if (!s) return;
-  modal(id ? 'Ubah kasir' : 'Kasir baru', `<div class="field"><label class="lbl" for="sf-n">Nama</label><input class="in" id="sf-n" value="${esc(s.name)}" maxlength="40" autofocus></div>
+  const mine = staffPkgsOf(s);
+  // only packages the business uses are offered; with one package there is nothing to choose
+  const pick = enabledPkgs().length > 1 ? `<div class="field"><span class="lbl">Bekerja di</span><div class="row wrap" style="gap:14px">${enabledPkgs().map((p) => `<label class="row small"><input type="checkbox" class="sf-pkg" value="${p}" ${mine.includes(p) ? 'checked' : ''}> ${esc(S.biz[p])} <span class="muted">(${pkgShort(p)})</span></label>`).join('')}</div><p class="small muted" style="margin:4px 0 0">Kasir hanya muncul dan bisa buka shift di paket yang dicentang.</p></div>` : '';
+  modal(id ? 'Ubah kasir' : 'Kasir baru', `<div class="field"><label class="lbl" for="sf-n">Nama</label><input class="in" id="sf-n" value="${esc(s.name)}" maxlength="40" autofocus></div>${pick}
     <div class="field"><label class="lbl" for="sf-p">${id ? 'PIN baru (kosongkan jika tidak diganti)' : 'PIN (4–6 angka)'}</label><input class="in" id="sf-p" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></div>
     <label class="row small"><input type="checkbox" id="sf-a" ${s.active ? 'checked' : ''}> Aktif (bisa buka shift)</label>`,
     `${id ? `<button class="btn danger" style="margin-right:auto" onclick="delStaff('${id}')">Hapus</button>` : ''}<button class="btn" onclick="closeModal()">Batal</button><button class="btn primary" id="sf-save" onclick="saveStaff('${id || ''}')">Simpan</button>`);
@@ -78,12 +87,17 @@ async function saveStaff(id) {
   const name = $('sf-n').value.trim(), pin = $('sf-p').value.trim(), active = $('sf-a').checked;
   if (!name) { toast('Nama wajib diisi', 'warn'); return; }
   if ((!id || pin) && !/^\d{4,6}$/.test(pin)) { toast('PIN 4–6 angka', 'warn'); return; }
-  if (S.staff.some((x) => x.name.toLowerCase() === name.toLowerCase() && x.id !== id)) { toast('Nama sudah dipakai', 'warn'); return; }
+  const other = S.staff.find((x) => x.name.toLowerCase() === name.toLowerCase() && x.id !== id);
+  if (other) { toast(staffPkgsOf(other).includes(S.pkg) ? 'Nama sudah dipakai' : 'Nama sudah dipakai kasir di paket lain — beri nama berbeda, atau centang paket ini di kasir itu', 'warn'); return; }
+  const boxes = [...document.querySelectorAll('.sf-pkg')];
+  const pkgs = boxes.length ? boxes.filter((b) => b.checked).map((b) => b.value) : null;
+  if (pkgs && !pkgs.length) { toast('Centang minimal satu paket', 'warn'); return; }
   if (!needServer()) return;
   $('sf-save').disabled = true;
   try {
-    if (id) await api.updateStaff(id, { name, active, ...(pin ? { pin } : {}) });
-    else await api.addStaff({ name, pin, active });
+    // one package in use: keep whatever the cashier already had; a new cashier joins this package
+    if (id) await api.updateStaff(id, { name, active, ...(pin ? { pin } : {}), ...(pkgs ? { pkgs } : {}) });
+    else await api.addStaff({ name, pin, active, pkgs: pkgs || [S.pkg] });
     closeModal();
     await pullNow();
     renderPage(); toast('Tersimpan', 'ok');
@@ -287,8 +301,6 @@ function openPackages() {
 }
 function pickPkg(p) {
   if (S.pkg === p) return;
-  const sh = activeShift();
-  if (sh && loginTab === 'cashier' && sh.pkg !== p) { toast('Tutup shift yang masih terbuka dulu', 'warn'); return; }
   S.pkg = p; UI.cart = []; UI.cat = 'Semua'; UI.prodQ = ''; UI.page = null; save(); renderLogin();
 }
 function exportBackup() { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ ...S, session: null }, null, 1)], { type: 'application/json' })); a.download = `backup-universal-cashier-${dkey(Date.now())}.json`; a.click(); log('Unduh cadangan'); save(); }

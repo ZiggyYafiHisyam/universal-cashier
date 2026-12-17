@@ -2,8 +2,9 @@
    /api/staff, /api/settings, /api/logs — owner administration.
 
    GET    /api/staff                        (PINs never leave the server)
-   POST   /api/staff            owner      { name, pin, active }
-   PATCH  /api/staff/:id        owner      { name?, pin?, active? }
+   POST   /api/staff            owner      { name, pin, active, pkgs }
+   PATCH  /api/staff/:id        owner      { name?, pin?, active?, pkgs? }
+          pkgs: the packages the cashier works in, e.g. ['store']
    DELETE /api/staff/:id        owner  (refused mid-shift)
 
    GET    /api/settings                     business name, brand, rates, happy hour
@@ -24,7 +25,7 @@ import { hashSecret, verifySecret, isValidPin, isValidPassword } from '../lib/se
 import { requireOwner, issueToken } from '../middleware/auth.js';
 import { requirePackage, pick, requireFields, PACKAGES } from '../db/schema.js';
 import { publicStaff, cleanDoc } from '../services/state.service.js';
-import { PACKAGE_LIST, isEmail, cleanEmail, normBiz } from '../db/defaults.js';
+import { PACKAGE_LIST, isEmail, cleanEmail, normBiz, cleanPkgs, staffPkgs } from '../db/defaults.js';
 
 export const staffRoutes = Router();
 export const settingsRoutes = Router();
@@ -33,7 +34,14 @@ export const logRoutes = Router();
 /* ---------------- staff ---------------- */
 /* A PIN is a credential: it is stored hashed, checked by
    POST /api/auth/cashier, and never included in a response. */
-const onShift = (st) => db.data.shifts.some((sh) => !sh.closeAt && sh.cashier === st.name);
+const onShift = (st, pkg) => db.data.shifts.some((sh) => !sh.closeAt && sh.cashier === st.name && (!pkg || sh.pkg === pkg));
+const PKG_NAME = { store: 'Store', service: 'Service' };
+// { pkgs: ['store'] } -> a non-empty list of known packages, or a 400
+function readPkgs(v) {
+  const list = cleanPkgs(v);
+  if (!list || !list.length) throw ApiError.badRequest('Pilih minimal satu paket untuk kasir ini');
+  return list;
+}
 const cleanName = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
 const nameTaken = (name, exceptId) => db.data.staff.some((s) => s.id !== exceptId && s.name.toLowerCase() === name.toLowerCase());
 
@@ -47,9 +55,11 @@ staffRoutes.post('/', requireOwner, wrap(async (req, res) => {
   if (!name) throw ApiError.badRequest('Nama wajib diisi');
   if (!isValidPin(req.body.pin)) throw ApiError.badRequest('PIN harus 4-6 angka');
   if (nameTaken(name)) throw ApiError.conflict('Sudah ada kasir dengan nama itu');
-  const st = { id: uid('c'), name, pinHash: await hashSecret(String(req.body.pin)), active: req.body.active !== false, gen: 0 };
+  const pkgs = req.body.pkgs === undefined ? PACKAGE_LIST.filter((p) => db.data.biz.packages.includes(p)) : readPkgs(req.body.pkgs);
+  if (!pkgs.length) throw ApiError.badRequest('Pilih minimal satu paket untuk kasir ini');
+  const st = { id: uid('c'), name, pkgs, pinHash: await hashSecret(String(req.body.pin)), active: req.body.active !== false, gen: 0 };
   db.data.staff.push(st);
-  res.locals.audit = { action: 'Tambah kasir', detail: st.name };
+  res.locals.audit = { action: 'Tambah kasir', detail: `${st.name} (${pkgs.map((p) => PKG_NAME[p]).join(' + ')})` };
   res.status(201).json(publicStaff(st));
 }));
 
@@ -65,6 +75,18 @@ staffRoutes.patch('/:id', requireOwner, wrap(async (req, res) => {
       if (nameTaken(name, st.id)) throw ApiError.conflict('Sudah ada kasir dengan nama itu');
       notes.push(`nama ${st.name} → ${name}`);
       st.name = name;
+    }
+  }
+  if (req.body.pkgs !== undefined) {
+    const before = staffPkgs(st);
+    const next = readPkgs(req.body.pkgs);
+    const dropped = before.filter((p) => !next.includes(p));
+    const busy = dropped.find((p) => onShift(st, p));
+    if (busy) throw ApiError.conflict(`Kasir sedang shift di ${PKG_NAME[busy]} Package — tutup shiftnya dulu`);
+    if (before.join() !== next.join() || !Array.isArray(st.pkgs)) {
+      st.pkgs = next;
+      if (dropped.length) st.gen = (st.gen || 0) + 1;      // signed-in devices of the dropped package log out
+      notes.push(`paket ${next.map((p) => PKG_NAME[p]).join(' + ')}`);
     }
   }
   if (req.body.pin !== undefined && req.body.pin !== '') {

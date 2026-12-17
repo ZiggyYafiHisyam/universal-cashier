@@ -72,7 +72,7 @@ function gettingStarted() {
       [S.stations.length > 0, 'Tambah stasiun PS / meja biliar', 'products'],
       [['ps', 'billiard'].some((k) => S.rates[k].reguler || S.rates[k].vip), 'Atur tarif per jam', 'products'],
     ] : []),
-    [S.staff.some((s) => s.active), 'Tambah kasir + PIN', 'staff'],
+    [staffIn(S.pkg).some((s) => s.active), 'Tambah kasir + PIN', 'staff'],
     [!!brand().qris, 'Unggah gambar QRIS toko', 'settings'],
   ];
   if (steps.every((x) => x[0])) return '';

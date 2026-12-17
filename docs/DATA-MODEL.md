@@ -66,7 +66,7 @@ Schema version. `1`. `migrate()` (frontend) and `normalize()` (backend) bring ol
 `{ ownerEmail, ownerHash, gen, fails, lockUntil, locks, setupAt }`. `ownerEmail` is the owner's login (lowercase); `ownerHash` is a scrypt hash; empty means the shop has not been set up and `POST /api/setup` is open. `gen` is bumped when the password changes, which revokes every older owner token. Never part of any response.
 
 ### `staff`
-`{ id, name, active }` on devices; on the server also `pinHash` (scrypt), `gen`, `fails`, `lockUntil`. Changed only through `/api/staff`.
+`{ id, name, active, pkgs }` on devices; on the server also `pinHash` (scrypt), `gen`, `fails`, `lockUntil`. `pkgs` is where the cashier works: `['store']`, `['service']` or both; cashiers saved before it existed have none and count as both. Names are unique across both packages (sales and shifts record the cashier by name). Changed only through `/api/staff`.
 
 ### `brand`
 `{ store: Brand, service: Brand }` — each package has its own look.

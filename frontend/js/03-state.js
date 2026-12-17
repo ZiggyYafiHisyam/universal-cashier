@@ -11,7 +11,17 @@ const UI = { page: null, cat: 'Semua', search: '', cart: [], orderType: 'dinein'
 
 const items = () => S.catalog[S.pkg];
 const itemById = (id) => items().find((i) => i.id === id) || S.catalog.store.concat(S.catalog.service).find((i) => i.id === id);
-const activeShift = () => S.shifts.find((s) => !s.closeAt);
+/* Each package is its own business with its own till: one open shift per
+   package. A signed-in cashier's shift is the one they opened. */
+function activeShift(pk) {
+  const ss = S.session;
+  if (!pk && ss && ss.role === 'cashier') return S.shifts.find((s) => s.id === ss.shiftId && !s.closeAt) || null;
+  const p = pk || S.pkg;
+  return S.shifts.find((s) => !s.closeAt && s.pkg === p) || null;
+}
+/* cashiers who work in a package (no list = saved before packages per cashier = both) */
+const staffPkgsOf = (s) => (Array.isArray(s.pkgs) ? s.pkgs : ['store', 'service']);
+const staffIn = (pk = S.pkg) => S.staff.filter((s) => staffPkgsOf(s).includes(pk));
 const me = () => S.session;
 const isOwner = () => S.session && S.session.role === 'owner';
 const actor = () => S.session ? (S.session.role === 'owner' ? 'Owner' : S.session.name) : 'Sistem';

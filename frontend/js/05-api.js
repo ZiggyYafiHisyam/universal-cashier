@@ -81,7 +81,7 @@ const api = {
   setup: (body) => api.post('/setup', body, { timeout: 15000 }),
 
   // auth
-  loginCashier: (staffId, pin) => api.post('/auth/cashier', { staffId, pin }, { timeout: 12000 }),
+  loginCashier: (staffId, pin, pkg) => api.post('/auth/cashier', { staffId, pin, pkg }, { timeout: 12000 }),
   loginOwner: (email, password, remember) => api.post('/auth/owner', { email, password, remember: !!remember }, { timeout: 12000 }),
   logout: () => api.post('/auth/logout'),
 

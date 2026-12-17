@@ -22,7 +22,7 @@ import { config, isProd } from '../config.js';
 import { ApiError, wrap } from '../lib/errors.js';
 import { hashSecret, isValidPassword } from '../lib/secrets.js';
 import { issueToken } from '../middleware/auth.js';
-import { isEmail, cleanEmail } from '../db/defaults.js';
+import { isEmail, cleanEmail, staffPkgs } from '../db/defaults.js';
 import { rateLimit } from '../middleware/rateLimit.js';
 
 export const publicRoutes = Router();
@@ -43,7 +43,7 @@ publicRoutes.get('/', (req, res) => {
     needsCode: !isSetup() && needsCode(),
     biz: d.biz,
     brand,
-    staff: d.staff.filter((s) => s.active !== false).map((s) => ({ id: s.id, name: s.name, active: true, hasPin: !!s.pinHash })),
+    staff: d.staff.filter((s) => s.active !== false).map((s) => ({ id: s.id, name: s.name, active: true, hasPin: !!s.pinHash, pkgs: staffPkgs(s) })),
     openShifts: d.shifts.filter((s) => !s.closeAt).map((s) => ({ id: s.id, pkg: s.pkg, cashier: s.cashier, openAt: s.openAt, closeAt: null })),
     historyDays: config.historyDays,
     serverTime: Date.now(),

@@ -20,7 +20,7 @@ import { issueToken } from '../middleware/auth.js';
 import { rateLimit } from '../middleware/rateLimit.js';
 import { recordAudit } from '../middleware/auditLog.js';
 import { requireFields } from '../db/schema.js';
-import { isEmail, cleanEmail } from '../db/defaults.js';
+import { isEmail, cleanEmail, staffPkgs, PACKAGE_LIST } from '../db/defaults.js';
 
 export const authRoutes = Router();
 const limiter = rateLimit({ max: 40 });
@@ -63,6 +63,11 @@ authRoutes.post('/cashier', limiter, wrap(async (req, res) => {
     throw ApiError.unauthorized('PIN salah');
   }
   clearFails(st);
+  // the app says which package the shift is for: a café cashier does not open the billiard till
+  const pkg = req.body.pkg;
+  if (pkg !== undefined && (!PACKAGE_LIST.includes(pkg) || !staffPkgs(st).includes(pkg))) {
+    throw ApiError.forbidden(`${st.name} tidak terdaftar di ${pkg === 'service' ? 'Service' : 'Store'} Package`);
+  }
   res.locals.audit = { action: 'Login kasir', detail: st.name, who: st.name };
   res.json({ token: issueToken({ role: 'cashier', name: st.name, staffId: st.id, gen: st.gen || 0 }), staff: { id: st.id, name: st.name } });
 }));

@@ -18,6 +18,7 @@ import { ApiError, wrap } from '../lib/errors.js';
 import { uid } from '../lib/ids.js';
 import { requireAuth, requireOwner } from '../middleware/auth.js';
 import { requirePackage } from '../db/schema.js';
+import { staffPkgs } from '../db/defaults.js';
 import { rp } from '../lib/format.js';
 
 export const shiftRoutes = Router();
@@ -54,6 +55,10 @@ shiftRoutes.get('/:id', wrap(async (req, res) => {
 
 shiftRoutes.post('/', requireAuth, wrap(async (req, res) => {
   const pkg = requirePackage(req.body.pkg);
+  if (req.user.role === 'cashier') {
+    const st = db.data.staff.find((s) => s.id === req.user.staffId);
+    if (!st || !staffPkgs(st).includes(pkg)) throw ApiError.forbidden('Kasir ini tidak terdaftar di paket itu');
+  }
   if (db.data.shifts.some((s) => s.pkg === pkg && !s.closeAt)) {
     throw ApiError.conflict('Masih ada shift terbuka untuk paket ini — tutup dulu');
   }

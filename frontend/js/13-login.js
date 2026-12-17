@@ -14,10 +14,8 @@ function renderLogin() {
   const noPkgs = !pkgs.length;                 // owner signed up but has not picked packages yet
   if (noPkgs) loginTab = 'owner';
   const sh = activeShift();
-  const staff = S.staff.filter((s) => s.active);
-  // an open shift belongs to one package: the cashier side is locked to it
-  const lockPkg = !!sh && loginTab === 'cashier';
-  if (lockPkg && S.pkg !== sh.pkg) S.pkg = sh.pkg;
+  // each package has its own cashiers and its own shift
+  const staff = staffIn(S.pkg).filter((s) => s.active);
   applyTheme();
   $('root').innerHTML = `<div class="login">
     <div class="hero">
@@ -34,9 +32,8 @@ function renderLogin() {
     </div>
     <div class="pane"><div class="box">
       ${pkgs.length > 1 ? `<label class="lbl">Paket</label>
-      <div class="pkgpick" role="radiogroup" aria-label="Paket">${[['store', 'Store', 'Kafe, FnB, minimarket'], ['service', 'Service', 'Rental PS & biliar']].map(([k, n, d]) => `<button role="radio" aria-checked="${S.pkg === k}" class="pkgopt ${S.pkg === k ? 'on' : ''}" ${lockPkg && S.pkg !== k ? 'disabled' : ''} onclick="pickPkg('${k}')"><b>${ic(k === 'store' ? 'pos' : 'floor', 16)}${n} Package</b><span class="small muted">${d}</span></button>`).join('')}</div>` : ''}
+      <div class="pkgpick" role="radiogroup" aria-label="Paket">${[['store', 'Store', 'Kafe, FnB, minimarket'], ['service', 'Service', 'Rental PS & biliar']].map(([k, n, d]) => `<button role="radio" aria-checked="${S.pkg === k}" class="pkgopt ${S.pkg === k ? 'on' : ''}" onclick="pickPkg('${k}')"><b>${ic(k === 'store' ? 'pos' : 'floor', 16)}${n} Package</b><span class="small muted">${d}</span></button>`).join('')}</div>` : ''}
       ${noPkgs ? `<div class="note small mb">Akun owner sudah dibuat. Masuk sebagai Owner untuk memilih paket dan memberi nama usaha.</div>` : ''}
-      ${lockPkg ? `<div class="note small mb" style="margin-top:-8px">Shift ${esc(sh.cashier)} masih terbuka di paket ini. Tutup shift dulu untuk ganti paket.</div>` : ''}
       <div class="seg mb" role="tablist"><button class="${loginTab === 'cashier' ? 'on' : ''}" ${noPkgs ? 'disabled' : ''} onclick="loginTab='cashier';renderLogin()">Kasir</button><button class="${loginTab === 'owner' ? 'on' : ''}" onclick="loginTab='owner';renderLogin()">Owner</button></div>
       ${loginTab === 'cashier' ? (sh ? `
         <div class="card">
@@ -47,7 +44,7 @@ function renderLogin() {
         </div>` : `
         <div class="card">
           <h2>Buka shift</h2>
-          ${staff.length ? `<p class="muted small">Pilih kasir, masukkan PIN, lalu hitung kas awal di laci.</p>` : `<div class="note small">Belum ada kasir aktif. Owner: masuk lewat tab <b>Owner</b>, lalu tambah kasir di menu <b>Staf</b>.</div>`}
+          ${staff.length ? `<p class="muted small">Pilih kasir, masukkan PIN, lalu hitung kas awal di laci.</p>` : `<div class="note small">Belum ada kasir aktif di ${PKG_LABEL[S.pkg]}. Owner: masuk lewat tab <b>Owner</b>, lalu tambah kasir di menu <b>Staf</b>.</div>`}
           <div class="grid g2">
             <div class="field"><label class="lbl" for="who">Kasir</label><select class="in" id="who">${staff.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div>
             <div class="field"><label class="lbl" for="pin">PIN</label><input class="in" id="pin" type="password" inputmode="numeric" maxlength="6"></div>
@@ -115,6 +112,7 @@ async function offlineCashier(staffId, pin) {
   const h = await pinHash(pin, e.salt).catch(() => null);
   if (!h || h !== e.hash) return null;
   const st = S.staff.find((x) => x.id === staffId);
+  if (st && !staffPkgsOf(st).includes(S.pkg)) return null;   // not a cashier of this package
   token.set(e.token);
   return st ? { id: st.id, name: st.name, offline: true } : null;
 }
@@ -124,13 +122,14 @@ function forgetCashierTokens() { try { localStorage.removeItem(CT_KEY); } catch 
    the answer is "cannot tell" (offline without a remembered login, locked) */
 async function authCashier(staffId, pin) {
   try {
-    const res = await api.loginCashier(staffId, pin);
+    const res = await api.loginCashier(staffId, pin, S.pkg);
     token.set(res.token);
     netDown = false;
     await rememberCashier(res.staff.id, pin, res.token);
     return res.staff;
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) return null;
+    if (e instanceof ApiError && e.status === 403) { pullNow(); throw new Error(e.message); }
     if (e instanceof ApiError) throw new Error(e.message);
     if (e instanceof ApiOffline) {
       netDown = true;
@@ -185,7 +184,7 @@ async function doOpenShift() {
   const ok = await authCashier(staffId, $('pin').value);
   if (!ok) { toast('PIN salah', 'danger'); $('pin').value = ''; $('pin').focus(); return; }
   if (!ok.offline) { await pullNow(); }
-  if (activeShift()) { toast(`Shift ${activeShift().cashier} masih terbuka di perangkat lain. Lanjutkan atau tutup shift itu dulu.`, 'warn'); render(); return; }
+  if (activeShift(S.pkg)) { toast(`Shift ${activeShift(S.pkg).cashier} masih terbuka di ${PKG_LABEL[S.pkg]}. Lanjutkan atau tutup shift itu dulu.`, 'warn'); render(); return; }
   const sh = { id: uid('sh'), pkg: S.pkg, cashier: ok.name, openAt: Date.now(), openCash: total, denomsOpen: map, closeAt: null };
   S.shifts.push(sh); S.session = { role: 'cashier', name: ok.name, staffId: ok.id, shiftId: sh.id };
   log('Buka shift', `Kas awal ${rp(total)}`, ok.name); queue('shift', sh.id); save();

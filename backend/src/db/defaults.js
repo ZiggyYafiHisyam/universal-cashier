@@ -29,6 +29,10 @@ export function normBiz(v, keepPackages) {
     : Array.isArray(keepPackages) ? keepPackages.slice() : PACKAGE_LIST.slice();
   return { store: name(b.store, 'Toko Saya'), service: name(b.service, 'Venue Saya'), packages };
 }
+/* Which packages a cashier works in. Cashiers saved before this existed
+   have no list and count as both (nobody gets locked out by an upgrade). */
+export const cleanPkgs = (v) => (Array.isArray(v) ? PACKAGE_LIST.filter((p) => v.includes(p)) : null);
+export const staffPkgs = (s) => cleanPkgs(s && s.pkgs) || PACKAGE_LIST.slice();
 export const isEmail = (v) => typeof v === 'string' && v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
 export const cleanEmail = (v) => String(v ?? '').trim().toLowerCase();
 
