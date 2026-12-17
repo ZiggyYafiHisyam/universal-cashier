@@ -39,11 +39,26 @@ export function createStore(config) {
     return S;
   }
 
+  /* Write to a temp file and rename over the real one, so a crash
+     mid-write cannot leave a half-written database.
+
+     On Windows that rename fails with EPERM or EBUSY whenever anything
+     else has the target open for even a moment — Defender scanning the
+     file we just wrote, a backup agent, an editor watching the folder.
+     It is transient, so retry briefly before giving up: without this a
+     sale occasionally comes back "Gagal menyimpan ke database" and the
+     write is lost. */
   function write() {
     fs.mkdirSync(path.dirname(FILE), { recursive: true });
     const tmp = FILE + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(S));
-    fs.renameSync(tmp, FILE);          // atomic on the same volume
+    for (let attempt = 0; ; attempt++) {
+      try { fs.renameSync(tmp, FILE); return; }       // atomic on the same volume
+      catch (e) {
+        if (attempt >= 10 || (e.code !== 'EPERM' && e.code !== 'EBUSY' && e.code !== 'EACCES')) throw e;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);   // 20ms, no async
+      }
+    }
   }
 
   const rowOut = (r) => ({ id: r.id, ord: r.ord, ver: r.ver, data: clone(r.data) });
