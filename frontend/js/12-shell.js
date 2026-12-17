@@ -10,9 +10,9 @@
 const NAV = {
   cashier_store: [['pos', 'Kasir', 'pos'], ['history', 'Riwayat', 'history'], ['stock', 'Stok', 'box'], ['close', 'Tutup Shift', 'lock']],
   cashier_service: [['floor', 'Lantai Stasiun', 'floor'], ['pos', 'Kasir Snack', 'pos'], ['history', 'Riwayat', 'history'], ['stock', 'Stok', 'box'], ['close', 'Tutup Shift', 'lock']],
-  owner: [['dash', 'Dashboard', 'dash'], ['reports', 'Laporan', 'report'], ['products', 'Produk & Harga', 'tag'], ['ingr', 'Bahan Baku', 'flask'], ['ostock', 'Stok & Opname', 'box'], ['approvals', 'Persetujuan', 'check'], ['staff', 'Staf', 'users'], ['logs', 'Log Aktivitas', 'log'], ['settings', 'Pengaturan', 'gear']],
+  owner: [['dash', 'Dashboard', 'dash'], ['reports', 'Laporan', 'report'], ['products', 'Produk & Harga', 'tag'], ['ingr', 'Bahan Baku', 'flask'], ['ostock', 'Stok', 'box'], ['approvals', 'Persetujuan', 'check'], ['staff', 'Staf', 'users'], ['logs', 'Log Aktivitas', 'log'], ['settings', 'Pengaturan', 'gear']],
 };
-const TITLES = { pos: 'Kasir', floor: 'Lantai Stasiun', history: 'Riwayat Transaksi', stock: 'Stok Barang', close: 'Tutup Shift', dash: 'Dashboard', reports: 'Laporan', products: 'Produk & Harga', ingr: 'Bahan Baku & Resep', ostock: 'Stok & Opname', approvals: 'Persetujuan Void / Refund', staff: 'Staf & Akses', logs: 'Log Aktivitas', settings: 'Pengaturan' };
+const TITLES = { pos: 'Kasir', floor: 'Lantai Stasiun', history: 'Riwayat Transaksi', stock: 'Stok Barang', close: 'Tutup Shift', dash: 'Dashboard', reports: 'Laporan', products: 'Produk & Harga', ingr: 'Bahan Baku & Resep', ostock: 'Stok', approvals: 'Persetujuan Void / Refund', staff: 'Staf & Akses', logs: 'Log Aktivitas', settings: 'Pengaturan' };
 const navList = () => isOwner() ? NAV.owner.filter((n) => n[0] !== 'ingr' || S.pkg === 'store') : NAV['cashier_' + S.pkg];
 
 function render() {
