@@ -45,3 +45,30 @@ export function nextCode(seq, method, pkg, t = Date.now()) {
 
 /* per-started-15-minutes, used for overtime and open billing */
 export const quartersFrom = (ms) => Math.max(0, Math.ceil(ms / (15 * 60_000)));
+
+/* ---------------- rental packages ---------------- */
+/* Each station carries its own Rp-per-hour `rate`. A longer booking gets
+   `hourOff` taken off every hour after the first, at most `maxOff` times:
+
+     1 jam  rate
+     2 jam  rate x 2 - hourOff
+     3 jam  rate x 3 - hourOff x 2        (with the default maxOff of 2)
+     4 jam  rate x 4 - hourOff x 2        no further discount
+
+   Read the rules off a `rates` doc of any age — a shop set up before
+   stations had their own rate has the old { ps, billiard } table here. */
+export function rateRules(rates) {
+  const r = rates && typeof rates === 'object' ? rates : {};
+  return {
+    hourOff: Math.max(0, Math.round(Number(r.hourOff) || 0)),
+    maxOff: Number.isFinite(Number(r.maxOff)) ? Math.max(0, Math.round(Number(r.maxOff))) : 2,
+  };
+}
+
+/* What a package of `hours` costs on a station charging `rate` per hour. */
+export function pkgPrice(rate, hours, rates) {
+  const { hourOff, maxOff } = rateRules(rates);
+  const h = Math.max(0, Number(hours) || 0);
+  const steps = Math.min(Math.max(0, Math.ceil(h) - 1), maxOff);
+  return Math.max(0, r100((Number(rate) || 0) * h - hourOff * steps));
+}

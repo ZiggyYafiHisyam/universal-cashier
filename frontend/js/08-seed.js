@@ -12,8 +12,9 @@ function emptyState() {
     v: 1,
     biz: { store: 'Toko Saya', service: 'Venue Saya', packages: [] },
     brand: defaultBrand(),
-    rates: { ps: { reguler: 0, vip: 0 }, billiard: { reguler: 0, vip: 0 } },
-    happy: { on: false, start: '10:00', end: '15:00', pct: 0 },
+    // not prices — stations carry their own rate; this is the package
+    // discount ladder (see 07-pricing.js pkgPrice)
+    rates: { hourOff: 5000, maxOff: 2 },
     equip: { ps: { 'Stik': 2 }, billiard: { 'Stik biliar': 2, 'Set bola': 1, 'Kapur': 1 } },
     seq: {},
     staff: [], stations: [],
@@ -50,4 +51,10 @@ function migrate(s) {
   if (!s.catalog) s.catalog = { store: [], service: [] };
   if (!s.seq) s.seq = {};
   delete s.ownerPass;                               // the demo build kept it here
+  delete s.happy;                                   // happy hour was removed
+  /* Station prices used to live in one `rates` table keyed by kind + tier.
+     That doc is deliberately NOT rewritten here: rateRules() reads the old
+     shape without throwing, and the server migrates it properly (backend
+     db/schema.js). Rewriting it here would look like a local edit and get
+     pushed straight over the server's own migration. */
 }

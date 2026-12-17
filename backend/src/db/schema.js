@@ -7,7 +7,8 @@
    is the same information in prose.
    ==================================================================== */
 import { ApiError } from '../lib/errors.js';
-import { defaultBrand, defaultBiz, normBiz, defaultRates, defaultHappy, defaultEquip } from './defaults.js';
+import { defaultBrand, defaultBiz, normBiz, defaultEquip } from './defaults.js';
+import { rateRules } from '../lib/money.js';
 import { PACKAGES } from './collections.js';
 
 export { PACKAGES };
@@ -23,8 +24,7 @@ export { PACKAGES };
    catalog     { store: Product[], service: Product[] }
    ingredients { store: Ingredient[], service: Ingredient[] }
    stations    Station[]                     service package only
-   rates       { ps: {reguler,vip}, billiard: {reguler,vip} }   Rp per hour
-   happy       { on, start:'HH:MM', end:'HH:MM', pct }          happy hour
+   rates       { hourOff, maxOff }           package discount rule, not a price
    equip       { ps: {item:qty}, billiard: {item:qty} }         checklist templates
    sessions    Session[]                     running rentals
    tx          Tx[]                          every sale / rental bill
@@ -60,8 +60,11 @@ export const INGREDIENT_FIELDS = ['name', 'unit', 'stock', 'min', 'cost'];
    cashier is deactivated, which invalidates their open tokens. */
 export const STAFF_FIELDS = ['name', 'active'];
 
-/* Station  { id, name, kind:'ps'|'billiard', tier:'reguler'|'vip', maint } */
-export const STATION_FIELDS = ['name', 'kind', 'tier', 'maint'];
+/* Station  { id, name, kind:'ps'|'billiard', rate, img?, maint }
+   `rate` is this station's own price in Rp per hour — a VIP room is just a
+   station with a bigger number, which is why there is no tier any more.
+   A package of 2-3 hours is discounted by the `rates` rule (lib/money.js). */
+export const STATION_FIELDS = ['name', 'kind', 'rate', 'img', 'maint'];
 
 /* Tx
    { id, code, at, pkg, shiftId, cashier, kind:'sale'|'rental',
@@ -146,8 +149,19 @@ export function normalize(doc) {
   for (const pk of PACKAGES) if (!Array.isArray(s.catalog[pk])) s.catalog[pk] = [];
   if (!s.ingredients) s.ingredients = { store: [], service: [] };
   for (const pk of PACKAGES) if (!Array.isArray(s.ingredients[pk])) s.ingredients[pk] = [];
-  if (!s.rates) s.rates = defaultRates();
-  if (!s.happy) s.happy = defaultHappy();
+  /* Stations used to share one rates table keyed by kind + tier. A shop
+     saved in that shape gets each station its own `rate` carried over from
+     the row it used to point at, so nothing is silently repriced to zero.
+     Runs once: `rates` is rewritten below and the old shape never returns. */
+  const old = doc.rates;
+  if (old && old.ps && typeof old.ps === 'object' && 'reguler' in old.ps) {
+    for (const st of s.stations) {
+      if (st && typeof st.rate !== 'number') st.rate = Number(old[st.kind]?.[st.tier]) || 0;
+      if (st) delete st.tier;
+    }
+  }
+  s.rates = rateRules(s.rates);
+  delete s.happy;                 // happy hour was removed; the doc goes with it
   if (!s.equip) s.equip = defaultEquip();
 
   if (!s.brand) s.brand = defaultBrand();

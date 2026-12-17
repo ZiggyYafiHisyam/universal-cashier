@@ -3,7 +3,7 @@
 
    GET   /api/stations                      grid + computed status
    POST  /api/stations                      owner: add a station
-   PATCH /api/stations/:id                  owner: tier, maintenance
+   PATCH /api/stations/:id                  owner: name, rate, photo, maintenance
 
    GET   /api/sessions                      what is running now
    POST  /api/sessions                      start a session on a station
@@ -14,18 +14,20 @@
    GET   /api/sessions/:id/bill                         what it costs now
    DELETE /api/sessions/:id                 clear a settled session
 
-   Pricing rule worth knowing: the hourly rate is LOCKED when the session
-   starts, happy-hour discount included. Moving a reguler session to a VIP
-   station does not reprice it. That is a business decision carried over
-   from the mockup — see the README.
+   Pricing rule worth knowing: every station carries its own Rp-per-hour
+   `rate`, and both that rate and the package price it produced are LOCKED
+   onto the session when it starts. Raising a price, or moving the customer
+   to a dearer station, never reprices a game already in progress — the new
+   rate applies to the next booking. See lib/money.js for the discount
+   ladder a 2- or 3-hour package gets.
    ==================================================================== */
 import { Router } from 'express';
 import { db } from '../db/index.js';
 import { ApiError, wrap } from '../lib/errors.js';
-import { uid, pad } from '../lib/ids.js';
+import { uid } from '../lib/ids.js';
 import { requireAuth, requireOwner } from '../middleware/auth.js';
 import { pick, requireFields, STATION_FIELDS } from '../db/schema.js';
-import { r100, quartersFrom } from '../lib/money.js';
+import { r100, quartersFrom, pkgPrice, rateRules } from '../lib/money.js';
 import { productById, assertAvailable, moveStock } from '../services/stock.service.js';
 import { durText, rp } from '../lib/format.js';
 
@@ -46,33 +48,35 @@ function stationStatus(st) {
   return rem <= 0 ? 'over' : rem <= 10 * MIN ? 'soon' : 'active';
 }
 
-function isHappy(t = Date.now()) {
-  const h = db.data.happy;
-  if (!h.on) return false;
-  const d = new Date(t), cur = pad(d.getHours()) + ':' + pad(d.getMinutes());
-  return cur >= h.start && cur < h.end;
-}
-
 /* The bill for a running or stopped session: time + overtime + the tab.
+
+   The booked package was priced when the session started and that price
+   is stored on it, so the owner can raise rates mid-game without the
+   running bill moving. Extensions are pro-rata on the locked hourly rate
+   (they are extra time, not a longer package, so no package discount).
    Overtime and open billing are charged per STARTED 15 minutes. */
 export function sessionBill(s, at = Date.now()) {
-  const hh = 1 - (s.hhPct || 0) / 100;
   const until = s.stopAt || at;
   let timeTotal = 0, label = '';
 
   if (s.mode === 'prepaid') {
-    const booked = s.hours * HOUR + s.ext.reduce((a, e) => a + e.min * MIN, 0);
-    timeTotal = r100(s.rate * (booked / HOUR) * hh);
-    label = `Paket ${durText(booked)}`;
-    const over = until - (s.startAt + booked);
+    const extMs = s.ext.reduce((a, e) => a + e.min * MIN, 0);
+    // sessions started before the package price was stored fall back to rate x hours
+    timeTotal = Number.isFinite(s.pkgPrice) ? s.pkgPrice : r100(s.rate * s.hours);
+    label = `Paket ${durText(s.hours * HOUR)}`;
+    if (extMs > 0) {
+      timeTotal += r100(s.rate * (extMs / HOUR));
+      label += ` + ${durText(extMs)}`;
+    }
+    const over = until - (s.startAt + s.hours * HOUR + extMs);
     if (over > 0) {
       const q = quartersFrom(over);
-      timeTotal += r100(s.rate / 4 * q * hh);
+      timeTotal += r100(s.rate / 4 * q);
       label += ` + overtime ${q}x15 mnt`;
     }
   } else {
     const q = quartersFrom(until - s.startAt);
-    timeTotal = r100(s.rate / 4 * q * hh);
+    timeTotal = r100(s.rate / 4 * q);
     label = `Open billing ${q}x15 mnt`;
   }
 
@@ -88,22 +92,24 @@ stationRoutes.get('/', wrap(async (req, res) => {
       return {
         ...st,
         status: stationStatus(st),
-        rate: db.data.rates[st.kind][st.tier],
+        // what the floor quotes for this station, 1-3 hours
+        packages: [1, 2, 3].map((hours) => ({ hours, price: pkgPrice(st.rate, hours, db.data.rates) })),
         session: s ? { ...s, endAt: s.mode === 'prepaid' ? endAt(s) : null, bill: sessionBill(s) } : null,
       };
     }),
-    rates: db.data.rates,
-    happy: { ...db.data.happy, activeNow: isHappy() },
+    rates: rateRules(db.data.rates),
   });
 }));
 
 stationRoutes.post('/', requireOwner, wrap(async (req, res) => {
   requireFields(req.body, ['name', 'kind']);
   if (!['ps', 'billiard'].includes(req.body.kind)) throw ApiError.badRequest('kind harus ps atau billiard');
+  const rate = Math.max(0, Math.round(Number(req.body.rate) || 0));
   const st = {
     id: uid(req.body.kind === 'ps' ? 'ps' : 'bl'),
     name: String(req.body.name), kind: req.body.kind,
-    tier: req.body.tier === 'vip' ? 'vip' : 'reguler',
+    rate,                                   // Rp per hour, 0 until the owner prices it
+    img: typeof req.body.img === 'string' ? req.body.img : '',
     maint: !!req.body.maint,
   };
   db.write((d) => { d.stations.push(st); });
@@ -116,10 +122,18 @@ stationRoutes.patch('/:id', requireOwner, wrap(async (req, res) => {
   if (!st) throw ApiError.notFound('Stasiun tidak ditemukan');
   if (req.body.maint === true && sessionOf(st.id)) throw ApiError.conflict('Stasiun sedang dipakai — hentikan sesi dulu');
   const patch = pick(req.body, STATION_FIELDS);
+  if (patch.rate !== undefined) {
+    const rate = Number(patch.rate);
+    if (!Number.isFinite(rate) || rate < 0) throw ApiError.badRequest('rate harus angka 0 atau lebih');
+    patch.rate = Math.round(rate);
+  }
+  const before = st.rate;
   db.write(() => { Object.assign(st, patch); });
   res.locals.audit = {
     action: patch.maint !== undefined ? (st.maint ? 'Stasiun perbaikan' : 'Stasiun aktif') : 'Ubah stasiun',
-    detail: `${st.name}${patch.tier ? ' -> ' + st.tier : ''}`, pkg: 'service',
+    // a price change is the one edit here an owner audits later
+    detail: `${st.name}${patch.rate !== undefined && patch.rate !== before ? ` · tarif ${rp(before || 0)} -> ${rp(st.rate)}/jam` : ''}`,
+    pkg: 'service',
   };
   res.json(st);
 }));
@@ -153,11 +167,12 @@ sessionRoutes.post('/', requireAuth, wrap(async (req, res) => {
   const hours = mode === 'prepaid' ? Number(req.body.hours || 1) : 0;
   if (mode === 'prepaid' && !(hours > 0)) throw ApiError.badRequest('hours harus lebih dari 0 untuk paket prabayar');
 
+  const rate = Math.max(0, Number(st.rate) || 0);
   const s = {
     id: uid('ss'), stationId: st.id, mode, hours,
     startAt: Date.now(), ext: [],
-    rate: db.data.rates[st.kind][st.tier],      // locked at start
-    hhPct: isHappy() ? db.data.happy.pct : 0,   // locked at start
+    rate,                                                        // locked at start
+    pkgPrice: mode === 'prepaid' ? pkgPrice(rate, hours, db.data.rates) : 0,   // locked at start
     customer: req.body.customer || '',
     tab: [],
     equipOut: req.body.equipOut || db.data.equip[st.kind] || {},
@@ -166,10 +181,10 @@ sessionRoutes.post('/', requireAuth, wrap(async (req, res) => {
   db.write((d) => { d.sessions.push(s); });
   res.locals.audit = {
     action: 'Mulai sesi',
-    detail: `${st.name} · ${mode === 'open' ? 'Open billing' : hours + ' jam'}${s.hhPct ? ` · Happy Hour -${s.hhPct}%` : ''}`,
+    detail: `${st.name} · ${mode === 'open' ? `Open billing ${rp(rate)}/jam` : `Paket ${hours} jam ${rp(s.pkgPrice)}`}`,
     pkg: 'service',
   };
-  req.log.info('sesi dimulai', { sessionId: s.id, station: st.name, mode, hours, rate: s.rate, hhPct: s.hhPct });
+  req.log.info('sesi dimulai', { sessionId: s.id, station: st.name, mode, hours, rate: s.rate, pkgPrice: s.pkgPrice });
   res.status(201).json(s);
 }));
 
@@ -195,7 +210,8 @@ sessionRoutes.post('/:id/move', requireAuth, wrap(async (req, res) => {
   if (sessionOf(to.id)) throw ApiError.conflict(`${to.name} sudah terpakai`);
 
   const from = db.data.stations.find((x) => x.id === s.stationId);
-  // the rate stays as it was — moving tiers does not reprice (see the header)
+  // the rate stays as it was — moving to a dearer station does not reprice
+  // the game in progress (see the header)
   db.write(() => { s.moves.push({ from: s.stationId, to: to.id, at: Date.now() }); s.stationId = to.id; });
   res.locals.audit = { action: 'Pindah stasiun', detail: `${from.name} -> ${to.name}${s.customer ? ` (${s.customer})` : ''}`, pkg: 'service' };
   res.json(s);

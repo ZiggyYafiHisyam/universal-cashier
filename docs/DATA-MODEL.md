@@ -4,7 +4,7 @@ The shop is one logical document — what the frontend calls **`S`** and what `G
 
 | Table | Holds |
 |---|---|
-| `uc_doc` | the small documents: `biz`, `brand`, `rates`, `happy`, `equip`, `seq`, `auth` (server only) |
+| `uc_doc` | the small documents: `biz`, `brand`, `rates`, `equip`, `seq`, `auth` (server only) |
 | `uc_rows` | one row per record: `coll` (`tx`, `shifts`, `product.store`, `ingredient.service`, …), `id`, `data` (JSONB), `ord`, `ver` |
 | `uc_tomb` | deleted record ids, so other devices learn about deletes |
 | `uc_meta` | `db_id` (changes on reset), the global `version` |
@@ -24,7 +24,7 @@ Two cashiers in one shop share products and prices. They do **not** share "this 
 
 **Shared — in the database, synced to every till:**
 
-`v` · `biz` · `brand` · `staff` (names only) · `catalog` · `ingredients` · `stations` · `rates` · `happy` · `equip` · `sessions` · `tx` · `shifts` · `requests` · `restocks` · `opnames` · `logs` · `held` · `seq`
+`v` · `biz` · `brand` · `staff` (names only) · `catalog` · `ingredients` · `stations` · `rates` · `equip` · `sessions` · `tx` · `shifts` · `requests` · `restocks` · `opnames` · `logs` · `held` · `seq`
 
 **Per device — only in that browser's localStorage, never sent:**
 
@@ -93,10 +93,18 @@ Schema version. `1`. `migrate()` (frontend) and `normalize()` (backend) bring ol
 The logo shows in the app and on printed reports, not on 58mm receipts — thermal printers make a mess of it. `qris` is shown when the cashier picks QRIS and on the customer display; `GET /api/public` leaves it out to stay small.
 
 ### `rates`
-`{ ps: { reguler: 12000, vip: 20000 }, billiard: { reguler: 35000, vip: 50000 } }` — Rupiah per hour, all `0` on a new shop. Overtime and open billing bill a quarter of this per started 15 minutes.
+`{ hourOff: 5000, maxOff: 2 }` — **not a price list.** Each station carries its own `rate` in Rupiah per hour; this is only the house rule for a longer booking: `hourOff` comes off every hour after the first, at most `maxOff` times.
 
-### `happy`
-`{ on: true, start: '10:00', end: '15:00', pct: 20 }` (off on a new shop) — a percentage off the hourly rate. **Locked onto the session at its start**, so a session that began during happy hour keeps the discount after it ends.
+| booking | at Rp 15.000/hour |
+|---|---|
+| 1 jam | 15.000 |
+| 2 jam | 30.000 − 5.000 = **25.000** |
+| 3 jam | 45.000 − 10.000 = **35.000** |
+| 4 jam | 60.000 − 10.000 = **50.000** (the cap bites) |
+
+Set `hourOff: 0` for no discount at all. Overtime and open billing ignore the ladder entirely and bill a quarter of the station's hourly rate per started 15 minutes.
+
+Shops set up before stations had their own rate kept a `{ ps, billiard }` table here. The server migrates that on load: each station takes the rate it used to point at, `tier` is dropped, and `hourOff` starts at 0 so nothing is silently discounted (`normalize()` in [backend/src/db/schema.js](../backend/src/db/schema.js)).
 
 ### `equip`
 `{ ps: { 'Stik': 2 }, billiard: { 'Stik biliar': 2, 'Set bola': 1, 'Kapur': 1 } }` — the checklist template offered when a session starts. The actual counts are copied onto the session as `equipOut`.
@@ -154,10 +162,10 @@ Selling it deducts the ingredients. `GET /api/products` reports this as **`sella
 ### `stations` — service package only
 
 ```js
-{ id: 'ps2', name: 'PS 2', kind: 'ps' | 'billiard', tier: 'reguler' | 'vip', maint: false }
+{ id: 'ps2', name: 'PS 2', kind: 'ps' | 'billiard', rate: 15000, img: '', maint: false }
 ```
 
-`tier` picks the row from `rates`. `maint: true` takes it off the floor. Status is never stored — it is computed from whether a session is on it and how much time is left (`free` · `active` · `soon` ≤10 min · `over` · `maint`).
+`rate` is this station's own price in Rupiah per hour, `0` until the owner sets it — a VIP room is just a station with a bigger number, which is why there is no tier. `img` is an optional photo (a data URL, shrunk to 200px, shown on the floor grid and in the rate editor). `maint: true` takes it off the floor. Status is never stored — it is computed from whether a session is on it and how much time is left (`free` · `active` · `soon` ≤10 min · `over` · `maint`).
 
 ---
 
@@ -237,8 +245,8 @@ Selling it deducts the ingredients. `GET /api/products` reports this as **`sella
   hours: 2,                        // 0 for open billing
   startAt: …,
   ext: [ { min: 30, at: … } ],     // extensions
-  rate:  12000,                    // LOCKED at start
-  hhPct: 20,                       // LOCKED at start
+  rate:     15000,                 // the station's Rp/hour, LOCKED at start
+  pkgPrice: 35000,                 // what the package costs, LOCKED at start (0 for open billing)
   customer: 'Dimas',
   tab: [ { itemId: 'si3', name: 'Kopi Sachet', price: 6000, qty: 2 } ],
   equipOut: { 'Stik': 2 },         // handed out
@@ -252,11 +260,11 @@ Selling it deducts the ingredients. `GET /api/products` reports this as **`sella
 
 A session is **deleted** once its bill is paid — the record of it is the resulting `tx`. So `sessions` is only ever "what is on the floor right now", which is why the floor view is cheap.
 
-`rate` and `hhPct` being copied here, not looked up, is what locks the price at the start. Moving a regular session to a VIP station does not reprice it.
+`rate` and `pkgPrice` being copied here, not looked up, is what locks the price at the start. Raising a station's rate mid-game, or moving the customer to a dearer station, does not reprice a session already running — the new rate applies to the next booking.
 
 **Billing** (`sessionBill`, in both [frontend/js/16-floor.js](../frontend/js/16-floor.js) and [backend/src/routes/sessions.routes.js](../backend/src/routes/sessions.routes.js)):
 
-- prepaid: the booked time (`hours` + extensions) at the locked rate, plus overtime per **started** 15 minutes
+- prepaid: the locked `pkgPrice`, plus each extension pro-rata on the locked hourly rate (an extension is extra time, not a longer package, so it gets no ladder discount), plus overtime per **started** 15 minutes
 - open billing: per **started** 15 minutes from `startAt`
 - plus the tab at the prices recorded on it
 

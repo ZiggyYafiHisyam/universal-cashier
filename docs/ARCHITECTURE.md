@@ -32,7 +32,7 @@ That pattern repeats about a hundred times. Every action ends in `save()`; nothi
 
 ### Records, not one document
 
-The server stores the shop as **records**: one database row per product, transaction, shift, … (`uc_rows`, keyed by collection + id) plus a few small documents (`biz`, `brand`, `rates`, `happy`, `equip`, `seq`, `auth` in `uc_doc`). Every write bumps a global `version`, and each row remembers the version it was last written at. Deletes leave a tombstone (`uc_tomb`) so other devices learn about them.
+The server stores the shop as **records**: one database row per product, transaction, shift, … (`uc_rows`, keyed by collection + id) plus a few small documents (`biz`, `brand`, `rates`, `equip`, `seq`, `auth` in `uc_doc`). Every write bumps a global `version`, and each row remembers the version it was last written at. Deletes leave a tombstone (`uc_tomb`) so other devices learn about them.
 
 ### What a device does
 
@@ -131,7 +131,7 @@ Rules are enforced on the server, because the UI is not a security boundary:
 | A cashier cannot change prices, products or settings | `applyPush` (stock only) |
 | A cash variance at close requires a note | `shifts.routes.js` |
 | Stopping a prepaid package early requires a reason | `sessions.routes.js` |
-| The session rate is locked at start, happy hour included | `sessions.routes.js` |
+| The session rate and its package price are locked at start | `sessions.routes.js` |
 | A recipe product's stock comes from its ingredients | `stock.service.js` `stockOf` |
 | An approved void returns exactly what the sale took | `sales.service.js`, using the stored `moves` |
 | `POST /api/transactions` re-prices every line from the catalogue | `sales.service.js` |

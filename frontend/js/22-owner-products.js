@@ -10,12 +10,9 @@
 function productsPage() {
   const svc = S.pkg === 'service';
   return `${svc ? `<div class="grid g2 mb" style="align-items:start">
-      <div class="card"><div class="card-h"><h2>Tarif per jam</h2><button class="btn sm primary" onclick="saveRates()">Simpan tarif</button></div>
-        <table class="t"><thead><tr><th></th><th>Reguler</th><th>VIP</th></tr></thead><tbody>${[['ps', 'PlayStation'], ['billiard', 'Biliar']].map(([k, l]) => `<tr><td><b>${l}</b></td><td><input class="in" id="r-${k}-reguler" value="${S.rates[k].reguler}" inputmode="numeric"></td><td><input class="in" id="r-${k}-vip" value="${S.rates[k].vip}" inputmode="numeric"></td></tr>`).join('')}</tbody></table>
-        <div class="row wrap mt"><label class="row small"><input type="checkbox" id="hh-on" ${S.happy.on ? 'checked' : ''}> Happy Hour</label><input class="in" id="hh-start" type="time" value="${S.happy.start}" style="width:120px"><span class="muted">–</span><input class="in" id="hh-end" type="time" value="${S.happy.end}" style="width:120px"><input class="in" id="hh-pct" value="${S.happy.pct}" style="width:70px" inputmode="numeric"><span class="muted">% off</span></div>
-        <p class="small muted">Paket = tarif × jam. Open billing & overtime dihitung per 15 menit berjalan. Perubahan berlaku untuk sesi baru.</p></div>
+      ${stationRatesCard()}
       <div class="card flush"><div class="card-h" style="padding:16px 16px 0"><h2>Stasiun / meja</h2><button class="btn sm" onclick="addStation()">+ Stasiun</button></div>
-        <table class="t"><tbody>${S.stations.map((st) => `<tr><td><b>${esc(st.name)}</b><div class="small muted">${st.kind === 'ps' ? 'PlayStation' : 'Biliar'}</div></td><td><select class="in" onchange="setTier('${st.id}',this.value)" style="height:30px"><option value="reguler" ${st.tier === 'reguler' ? 'selected' : ''}>Reguler</option><option value="vip" ${st.tier === 'vip' ? 'selected' : ''}>VIP</option></select></td><td>${sessOf(st.id) ? '<span class="badge info">Dipakai</span>' : ''}</td><td class="r"><label class="row small" style="justify-content:flex-end"><input type="checkbox" ${st.maint ? 'checked' : ''} ${sessOf(st.id) ? 'disabled' : ''} onchange="toggleMaint('${st.id}')"> Perbaikan</label></td></tr>`).join('')}</tbody></table></div>
+        ${S.stations.length ? `<table class="t"><tbody>${S.stations.map((st) => `<tr><td><b>${stThumb(st)}${esc(st.name)}</b><div class="small muted">${st.kind === 'ps' ? 'PlayStation' : 'Biliar'} · ${rateOf(st) ? rp(rateOf(st)) + '/jam' : 'belum ada tarif'}</div></td><td>${sessOf(st.id) ? '<span class="badge info">Dipakai</span>' : ''}</td><td class="r"><label class="row small" style="justify-content:flex-end"><input type="checkbox" ${st.maint ? 'checked' : ''} ${sessOf(st.id) ? 'disabled' : ''} onchange="toggleMaint('${st.id}')"> Perbaikan</label></td><td class="r"><button class="btn ghost sm" ${sessOf(st.id) ? 'disabled' : ''} onclick="delStation('${st.id}')" aria-label="Hapus ${esc(st.name)}">${ic('x', 14)}</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty">Belum ada stasiun. Klik <b>+ Stasiun</b>.</div>'}</div>
     </div>` : ''}
     <div class="row between wrap mb"><h2>${svc ? 'Menu snack & minuman' : 'Produk'} (${items().length})</h2><div class="row"><input class="in" style="width:220px" placeholder="Cari" value="${esc(UI.prodQ)}" oninput="UI.prodQ=this.value;$('prodrows').innerHTML=prodRows()"><button class="btn primary" onclick="editProduct()">+ Produk</button></div></div>
     <div class="card flush scroll-x"><table class="t"><thead><tr><th>Produk</th><th>Kategori</th><th class="r">Harga</th><th>Grosir / Pack</th><th>Promo</th><th class="r">Stok</th><th>Barcode</th><th></th></tr></thead><tbody id="prodrows">${prodRows()}</tbody></table></div>`;
@@ -99,16 +96,103 @@ function saveProduct(id) {
   save(); closeModal(); renderPage(); toast('Tersimpan', 'ok');
 }
 function delProduct(id) { const it = itemById(id); if (!confirm(`Hapus ${it.name}? Riwayat transaksi tetap tersimpan.`)) return; S.catalog[S.pkg] = items().filter((x) => x.id !== id); log('Hapus produk', it.name); save(); closeModal(); renderPage(); }
-function saveRates() {
-  ['ps', 'billiard'].forEach((k) => ['reguler', 'vip'].forEach((t) => { S.rates[k][t] = num($(`r-${k}-${t}`).value); }));
-  S.happy = { on: $('hh-on').checked, start: $('hh-start').value || '10:00', end: $('hh-end').value || '15:00', pct: Math.min(90, num($('hh-pct').value)) };
-  log('Ubah tarif', `PS ${rp(S.rates.ps.reguler)}/${rp(S.rates.ps.vip)} · Biliar ${rp(S.rates.billiard.reguler)}/${rp(S.rates.billiard.vip)} · HH ${S.happy.on ? S.happy.start + '–' + S.happy.end + ' -' + S.happy.pct + '%' : 'off'}`); save(); toast('Tarif disimpan', 'ok');
+
+/* =====================================================================
+   OWNER — STATION RATES
+
+   One price per station per hour, every day. A longer booking is
+   discounted by S.rates (hourOff off each hour after the first, at most
+   maxOff times) — see 07-pricing.js pkgPrice(). The page shows what the
+   floor will quote; the editor behind "Ubah" is where it is changed.
+   ===================================================================== */
+function stationRatesCard() {
+  const rows = S.stations.map((st) => {
+    const r = rateOf(st);
+    return `<tr><td><b>${stThumb(st)}${esc(st.name)}</b></td><td class="r money">${r ? rp(r) : '<span class="muted">belum diatur</span>'}</td><td class="r money muted">${r ? rp(pkgPrice(r, 3)) : '—'}</td></tr>`;
+  }).join('');
+  return `<div class="card"><div class="card-h"><h2>Tarif stasiun</h2><div class="row"><span class="badge">per jam</span><button class="btn sm" onclick="openRates()" ${S.stations.length ? '' : 'disabled'}>Ubah</button></div></div>
+    <p class="small muted" style="margin:-4px 0 10px">Yang dikutip saat kasir memulai sesi, dan ditagih di layar tagihan.</p>
+    ${S.stations.length ? `<table class="t"><thead><tr><th>Stasiun</th><th class="r">Per jam</th><th class="r">3 jam</th></tr></thead><tbody>${rows}</tbody></table>`
+      : '<div class="empty">Tambah stasiun dulu, lalu atur tarifnya di sini.</div>'}</div>`;
 }
-function setTier(id, v) { const st = S.stations.find((x) => x.id === id); st.tier = v; log('Ubah stasiun', `${st.name} → ${v}`); save(); }
+
+/* The editor. Photos and rates are held in UI until "Simpan tarif", so
+   backing out with Batal changes nothing. */
+function openRates() {
+  const { hourOff, maxOff } = rateRules();
+  UI.rateImg = {};
+  const row = (st) => `<tr>
+    <td style="width:56px"><label class="picbox" for="ri-${st.id}" id="rb-${st.id}" style="width:44px;height:44px;font-size:18px;cursor:pointer" title="Ganti foto">${st.img ? `<img src="${esc(st.img)}" alt="">` : ic('img', 16)}</label>
+      <input type="file" id="ri-${st.id}" accept="image/*" class="hidden" onchange="pickStationImg('${st.id}',this)"></td>
+    <td><b>${esc(st.name)}</b><div class="small muted">${st.kind === 'ps' ? 'PlayStation' : 'Biliar'}</div></td>
+    <td style="width:140px"><input class="in" id="rr-${st.id}" value="${rateOf(st) || ''}" placeholder="0" inputmode="numeric" oninput="paintRates()" aria-label="Tarif per jam ${esc(st.name)}"></td>
+    <td class="r small muted" id="rp-${st.id}"></td></tr>`;
+  modal('Tarif stasiun', `
+    <p class="small muted" style="margin-top:0">Satu tarif per jam, berlaku setiap hari. Main lebih lama dapat potongan tiap jam tambahan. Sesi yang sedang berjalan tetap memakai tarif saat dimulai — tarif baru berlaku untuk sesi berikutnya.</p>
+    <div class="row wrap note" style="gap:8px"><span class="small">Potongan</span><input class="in" id="r-off" value="${hourOff}" style="width:110px" inputmode="numeric" oninput="paintRates()" aria-label="Potongan per jam tambahan">
+      <span class="small muted">per jam tambahan, maksimal</span><input class="in" id="r-max" value="${maxOff}" style="width:64px" inputmode="numeric" oninput="paintRates()" aria-label="Jumlah jam yang dapat potongan">
+      <span class="small muted">jam</span></div>
+    <table class="t mt"><thead><tr><th>Foto</th><th>Stasiun</th><th>Per jam</th><th class="r">2 jam · 3 jam</th></tr></thead>
+      <tbody>${S.stations.map(row).join('')}</tbody></table>`,
+    `<button class="btn" onclick="closeModal()">Batal</button><button class="btn primary" onclick="saveRates()">Simpan tarif</button>`, true);
+  paintRates();
+}
+
+/* Live preview: every package price depends on the rate AND on the two
+   discount fields, so one repaint redraws the whole table. */
+function paintRates() {
+  const rules = { hourOff: num($('r-off').value), maxOff: num($('r-max').value) };
+  S.stations.forEach((st) => {
+    const el = $('rp-' + st.id), input = $('rr-' + st.id); if (!el || !input) return;
+    const r = num(input.value);
+    el.textContent = r ? `${rp(pkgPrice(r, 2, rules))} · ${rp(pkgPrice(r, 3, rules))}` : '—';
+  });
+}
+
+function pickStationImg(id, input) {
+  const file = input.files[0]; input.value = ''; if (!file) return;
+  if (!/^image\//.test(file.type)) { toast('File harus berupa gambar', 'warn'); return; }
+  const url = URL.createObjectURL(file), img = new Image();
+  img.onload = () => { URL.revokeObjectURL(url); UI.rateImg[id] = shrinkImg(img, 200); const b = $('rb-' + id); if (b) b.innerHTML = `<img src="${esc(UI.rateImg[id])}" alt="">`; };
+  img.onerror = () => { URL.revokeObjectURL(url); toast('Gambar tidak bisa dibaca', 'danger'); };
+  img.src = url;
+}
+
+function saveRates() {
+  const rules = { hourOff: num($('r-off').value), maxOff: Math.min(12, num($('r-max').value)) };
+  const changed = [];
+  S.stations.forEach((st) => {
+    // a station synced in from another till while this was open has no
+    // input here — leave its rate alone rather than zeroing it
+    const input = $('rr-' + st.id); if (!input) return;
+    const r = num(input.value);
+    if (r !== rateOf(st)) changed.push(`${st.name} ${rp(rateOf(st))} → ${rp(r)}`);
+    st.rate = r;
+    if (UI.rateImg[st.id]) st.img = UI.rateImg[st.id];
+  });
+  const ruleChanged = rules.hourOff !== rateRules().hourOff || rules.maxOff !== rateRules().maxOff;
+  S.rates = rules;
+  log('Ubah tarif', [changed.join(', '), ruleChanged ? `potongan ${rp(rules.hourOff)}/jam maks ${rules.maxOff}` : ''].filter(Boolean).join(' · ') || 'tanpa perubahan');
+  save(); closeModal(); renderPage(); toast('Tarif disimpan', 'ok');
+}
+
 function toggleMaint(id) { const st = S.stations.find((x) => x.id === id); st.maint = !st.maint; log(st.maint ? 'Stasiun perbaikan' : 'Stasiun aktif', st.name); save(); renderPage(); }
+function delStation(id) {
+  const st = S.stations.find((x) => x.id === id);
+  if (sessOf(st.id)) { toast(`${st.name} sedang dipakai`, 'warn'); return; }
+  if (!confirm(`Hapus ${st.name}? Riwayat transaksinya tetap tersimpan.`)) return;
+  S.stations = S.stations.filter((x) => x.id !== id); log('Hapus stasiun', st.name); save(); renderPage();
+}
 function addStation() {
   modal('Tambah stasiun', `<div class="field"><label class="lbl" for="sn">Nama</label><input class="in" id="sn" placeholder="mis. PS 7 / Meja 5" autofocus></div>
-    <div class="grid g2"><div class="field"><label class="lbl">Jenis</label><select class="in" id="sk"><option value="ps">PlayStation</option><option value="billiard">Biliar</option></select></div><div class="field"><label class="lbl">Tier</label><select class="in" id="stt"><option value="reguler">Reguler</option><option value="vip">VIP</option></select></div></div>`,
-    `<button class="btn" onclick="closeModal()">Batal</button><button class="btn primary" onclick="if(!$('sn').value.trim())return;S.stations.push({id:uid('st'),name:$('sn').value.trim(),kind:$('sk').value,tier:$('stt').value,maint:false});log('Tambah stasiun',$('sn').value.trim());save();closeModal();renderPage()">Tambah</button>`);
+    <div class="grid g2"><div class="field"><label class="lbl" for="sk">Jenis</label><select class="in" id="sk"><option value="ps">PlayStation</option><option value="billiard">Biliar</option></select></div>
+      <div class="field"><label class="lbl" for="sr">Tarif per jam</label><input class="in" id="sr" placeholder="0" inputmode="numeric"></div></div>
+    <p class="small muted">Tarif bisa diubah kapan saja di kartu <b>Tarif stasiun</b>, lengkap dengan fotonya.</p>`,
+    `<button class="btn" onclick="closeModal()">Batal</button><button class="btn primary" onclick="createStation()">Tambah</button>`);
+}
+function createStation() {
+  const name = $('sn').value.trim(); if (!name) { toast('Isi nama stasiun', 'warn'); $('sn').focus(); return; }
+  S.stations.push({ id: uid('st'), name, kind: $('sk').value, rate: num($('sr').value), img: '', maint: false });
+  log('Tambah stasiun', `${name} · ${rp(num($('sr').value))}/jam`); save(); closeModal(); renderPage();
 }
 

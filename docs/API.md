@@ -84,7 +84,7 @@ Falls back to `full: true` when `since` is older than the tombstones kept.
 ```
 → **200** `{ ok, ignored, version, …changes since base }` or **409** `{ conflicts: [ { coll, id } ], …changes since base }` when a row was changed elsewhere after `base`. The app merges (stock: server + its own delta) and sends again. **409** with `reset: true` means `dbId` no longer matches (database replaced).
 
-What a **cashier** may send is filtered on the server: product / ingredient **stock only**, station `maint` only, shifts without `verified`, void requests always `pending`, transactions never `voided`, the activity log write-once, and nothing in `staff`, `biz`, `brand`, `rates`, `happy`, `equip`. The owner may send everything except staff (→ `/api/staff`).
+What a **cashier** may send is filtered on the server: product / ingredient **stock only**, station `maint` only, shifts without `verified`, void requests always `pending`, transactions never `voided`, the activity log write-once, and nothing in `staff`, `biz`, `brand`, `rates`, `equip`. The owner may send everything except staff (→ `/api/staff`).
 
 ### `GET /api/state/meta`
 `→ { dbId, version, setup, counts }` — cheap check.
@@ -263,28 +263,35 @@ Expected cash is computed server-side as `openCash + cash sales of this shift` (
 
 ### `GET /api/stations`
 ```json
-→ { "rows": [ { "id": "ps2", "name": "PS 2", "kind": "ps", "tier": "reguler", "maint": false,
-                "status": "soon", "rate": 12000,
+→ { "rows": [ { "id": "ps2", "name": "PS 2", "kind": "ps", "rate": 15000, "img": "", "maint": false,
+                "status": "soon",
+                "packages": [ { "hours": 1, "price": 15000 }, { "hours": 2, "price": 25000 },
+                              { "hours": 3, "price": 35000 } ],
                 "session": { "id": "ss_…", "mode": "prepaid", "hours": 2, "startAt": …,
                              "endAt": …, "customer": "Dimas", "tab": [ … ],
-                             "bill": { "timeTotal": 19200, "timeLabel": "Paket 2 j 0 mnt",
-                                       "tabTotal": 10000, "total": 29200, "elapsedMs": 6798412 } } } ],
-    "rates": { "ps": { "reguler": 12000, "vip": 20000 }, "billiard": { … } },
-    "happy": { "on": true, "start": "10:00", "end": "15:00", "pct": 20, "activeNow": false } }
+                             "bill": { "timeTotal": 25000, "timeLabel": "Paket 2 j 0 mnt",
+                                       "tabTotal": 10000, "total": 35000, "elapsedMs": 6798412 } } } ],
+    "rates": { "hourOff": 5000, "maxOff": 2 } }
 ```
 `status` is computed: `free` · `active` · `soon` (≤10 min left) · `over` (overtime) · `maint`.
 
+Each station carries its own `rate` in Rp per hour — a VIP room is a station
+with a bigger number, which is why there is no tier. `packages` is what the
+floor quotes for 1–3 hours: `rates.hourOff` comes off every hour after the
+first, at most `rates.maxOff` times. At Rp 15.000/hour with the defaults,
+3 hours is Rp 45.000 − Rp 10.000 = **Rp 35.000**.
+
 ### `POST /api/stations` — owner
-`{ "name": "PS 7", "kind": "ps", "tier": "reguler" }` — `kind` is `ps` or `billiard`.
+`{ "name": "PS 7", "kind": "ps", "rate": 15000 }` — `kind` is `ps` or `billiard`; `rate` defaults to 0 (unpriced).
 
 ### `PATCH /api/stations/:id` — owner
-Change `tier` or `maint`. **409** if you try to mark a station under maintenance while a session is running on it.
+Change `name`, `rate`, `img` or `maint`. **400** if `rate` is negative. **409** if you try to mark a station under maintenance while a session is running on it.
 
 ### `GET /api/sessions`
 Everything running, each with its station name, `endAt` and live `bill`.
 
 ### `GET /api/sessions/:id/bill`
-What it costs right now. Prepaid is the booked time plus overtime per started 15 minutes; open billing is per started 15 minutes throughout; the tab is added on top.
+What it costs right now: the package price locked at the start, plus any extension pro-rata on the locked hourly rate, plus overtime per started 15 minutes. Open billing is per started 15 minutes throughout. The tab is added on top.
 
 ### `POST /api/sessions`
 ```json
@@ -292,7 +299,7 @@ What it costs right now. Prepaid is the booked time plus overtime per started 15
   "equipOut": { "Stik": 2 } }
 → 201 the session
 ```
-**The rate and happy-hour discount are locked at this moment** and stored on the session. Moving to a VIP station later does not reprice it. 409 if the station is busy or under maintenance. `mode: "open"` ignores `hours`.
+**Both the hourly rate and the package price it produced are locked at this moment** and stored on the session as `rate` and `pkgPrice`. Raising the station's price, or moving the customer to a dearer station, never reprices a game in progress — the new rate applies to the next booking. 409 if the station is busy or under maintenance. `mode: "open"` ignores `hours` and sets `pkgPrice` to 0.
 
 ### `POST /api/sessions/:id/extend`
 `{ "minutes": 30 }` — prepaid only; resets the 10-minute and overtime warnings.
@@ -377,13 +384,12 @@ Change `name`, `pin` (blank = keep), `active` or `pkgs`. A new PIN, deactivation
 The app saves these through `PATCH /api/state` like everything else; these routes are for scripts.
 
 ### `GET /api/settings`
-`→ { biz, brand, rates, happy, equip }`
+`→ { biz, brand, rates, equip }`
 
 ### `PATCH /api/settings` — owner
-Accepts `biz`, `rates`, `happy`, `equip`; each is merged, not replaced.
+Accepts `biz`, `rates`, `equip`; each is merged, not replaced. `rates` is **not** a price list — station prices live on the stations. It is only the package discount rule: **400** if `hourOff` is negative or `maxOff` is outside 0–12.
 ```json
-{ "happy": { "on": true, "start": "10:00", "end": "15:00", "pct": 20 },
-  "rates": { "ps": { "reguler": 13000, "vip": 21000 } } }
+{ "rates": { "hourOff": 5000, "maxOff": 2 } }
 ```
 
 ### `PUT /api/settings/brand/:pkg` — owner

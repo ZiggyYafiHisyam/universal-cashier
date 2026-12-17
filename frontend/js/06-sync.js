@@ -42,8 +42,8 @@ const SYNC_COLLS = [
   { name: 'logs', path: ['logs'], time: 'at', desc: true, appendOnly: true },
 ];
 const CBY = Object.fromEntries(SYNC_COLLS.map((c) => [c.name, c]));
-const SYNC_DOCS = ['biz', 'brand', 'rates', 'happy', 'equip', 'seq'];
-const OWNER_DOCS = ['biz', 'brand', 'rates', 'happy', 'equip'];
+const SYNC_DOCS = ['biz', 'brand', 'rates', 'equip', 'seq'];
+const OWNER_DOCS = ['biz', 'brand', 'rates', 'equip'];
 const DEVICE_KEYS = ['pkg', 'theme', 'night', 'density', 'showPics', 'session', 'outbox', 'offlineManual', 'lastSync'];
 const MAX_BATCH = 2_500_000;          // bytes per push; Vercel refuses bodies over 4.5MB
 

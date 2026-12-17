@@ -26,6 +26,7 @@ import { ApiError } from '../lib/errors.js';
 import { COLL, DOC_KEYS, SERVER_ONLY_DOCS, CLIENT_DOCS, LOG_CAP, getArr } from '../db/collections.js';
 import { normalize } from '../db/schema.js';
 import { defaultBrand, normBiz, staffPkgs } from '../db/defaults.js';
+import { rateRules } from '../lib/money.js';
 
 /* ---------------- what leaves the server ---------------- */
 export const publicStaff = (s) => ({ id: s.id, name: s.name, active: s.active !== false, hasPin: !!s.pinHash, pkgs: staffPkgs(s) });
@@ -102,6 +103,13 @@ export function cleanDoc(key, value) {
     const b = normBiz(value, db.data.biz.packages);
     if (!b.packages.length && db.data.biz.packages.length) b.packages = db.data.biz.packages.slice();
     return b;
+  }
+  if (key === 'rates') {
+    // not prices (those are on the stations) — just the package discount
+    // ladder, so a till can never push anything but two small numbers
+    const r = rateRules(value);
+    if (r.maxOff > 12) throw ApiError.badRequest('rates.maxOff harus 0-12');
+    return r;
   }
   if (key === 'brand') {
     const out = {};

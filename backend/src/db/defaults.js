@@ -14,8 +14,10 @@ export function defaultBrand() {
   return { store: b(), service: b() };
 }
 
-export const defaultRates = () => ({ ps: { reguler: 0, vip: 0 }, billiard: { reguler: 0, vip: 0 } });
-export const defaultHappy = () => ({ on: false, start: '10:00', end: '15:00', pct: 0 });
+/* Rental pricing is per station (`station.rate`). This doc only holds the
+   house rule that turns a rate into a package price: Rp off every hour
+   after the first, capped. See lib/money.js pkgPrice(). */
+export const defaultRates = () => ({ hourOff: 5000, maxOff: 2 });
 export const defaultEquip = () => ({ ps: { 'Stik': 2 }, billiard: { 'Stik biliar': 2, 'Set bola': 1, 'Kapur': 1 } });
 /* packages: which of the two the owner chose at setup. A brand-new shop
    starts with none (the setup flow asks); a shop set up before this
@@ -42,7 +44,6 @@ export function emptyDoc() {
     biz: defaultBiz(),
     brand: defaultBrand(),
     rates: defaultRates(),
-    happy: defaultHappy(),
     equip: defaultEquip(),
     seq: {},
     auth: {},

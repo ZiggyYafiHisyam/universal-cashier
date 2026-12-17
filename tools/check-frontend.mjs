@@ -102,11 +102,15 @@ const sandbox = {
 };
 sandbox.window = sandbox;
 sandbox.globalThis = sandbox;
+/* One stub per id, kept for the run: a value written by one function has
+   to still be there when the next one reads it, or a screen that paints
+   from its own inputs (the rate editor) cannot be exercised at all. */
+const byId = new Map();
 sandbox.document = {
   documentElement: stubElement('html'),
   body: stubElement('body'),
   title: '',
-  getElementById: (id) => stubElement(id),
+  getElementById: (id) => { if (!byId.has(id)) byId.set(id, stubElement(id)); return byId.get(id); },
   createElement: (t) => stubElement(t),
   querySelector: () => null,
   querySelectorAll: () => [],
@@ -146,16 +150,16 @@ const EXPECTED = {
   'setup, login & shift': ['renderSetup', 'doSetup', 'renderPackagePick', 'packageChecklist', 'ppToggle', 'savePackages', 'enabledPkgs', 'fixPkg', 'rememberedEmail', 'defaultLoginTab', 'switchPkg', 'openPackages', 'openShift', 'resumeShift', 'ownerLogin', 'lockScreen', 'logout', 'authCashier', 'authOwner', 'offlineCashier', 'rememberCashier', 'doClose', 'loginFailed'],
   'POS': ['posPage', 'tapItem', 'addLine', 'checkout', 'holdCart', 'openSplit', 'applyDiscount', 'scanKey'],
   'pembayaran & struk': ['openPayment', 'confirmPayment', 'qrisHTML', 'receiptHTML', 'showReceipt', 'printHTML'],
-  'stasiun (paket servis)': ['floorPage', 'startSession', 'stopSess', 'extendSess', 'moveSess', 'sessionBill', 'finishSession', 'tabAdd'],
+  'stasiun (paket servis)': ['floorPage', 'startSession', 'stopSess', 'extendSess', 'moveSess', 'sessionBill', 'finishSession', 'tabAdd', 'stationRatesCard', 'openRates', 'saveRates', 'paintRates', 'addStation', 'createStation', 'delStation', 'unpriced'],
   'owner': ['dashPage', 'gettingStarted', 'reportsPage', 'productsPage', 'ingredientsPage', 'ownerStockPage', 'approvalsPage', 'staffPage', 'saveStaff', 'changeOwnerPassword', 'logsPage', 'openServerLog', 'settingsPage', 'pickQris', 'decide', 'verifyShift', 'doRestock', 'saveOpname', 'exportCSV'],
   'stok & resep': ['stockOf', 'needsOf', 'moveStock', 'canAdd', 'hasRecipe', 'recipeCost'],
-  'harga': ['unitPrice', 'linePrice', 'totals', 'nextCode', 'isHappy'],
+  'harga': ['unitPrice', 'linePrice', 'totals', 'nextCode', 'pkgPrice', 'rateRules', 'rateOf'],
   'brand & tema': ['applyBrand', 'applyTheme', 'themeVars', 'brandVars', 'currentTheme', 'saveBrand'],
   'tampilan & shell': ['render', 'renderPage', 'go', 'toast', 'modal', 'closeModal', 'celebrate'],
   'layar pelanggan': ['renderDisplay', 'pushDisplay', 'openDisplay', 'dispCart'],
   'data awal': ['emptyState', 'migrate', 'defaultBrand', 'guessEmoji'],
 };
-const GONE = ['seed', 'seedIngredients', 'resetDemo', 'fillDemoCash', 'authLocallyInstead', 'qrSVG'];
+const GONE = ['seed', 'seedIngredients', 'resetDemo', 'fillDemoCash', 'authLocallyInstead', 'qrSVG', 'isHappy', 'setTier'];
 const still = GONE.filter(defined);
 check(!still.length, 'kode demo sudah dibuang', still.length ? 'masih ada: ' + still.join(', ') : '');
 const src = scripts.map((rel) => fs.readFileSync(path.join(FE, rel), 'utf8')).join('\n');
@@ -171,7 +175,8 @@ console.log('\nLogika murni (toko contoh dibuat di memori)');
 try {
   const E = ev('emptyState()');
   check(E.v === 1 && !E.staff.length && !E.catalog.store.length && !E.tx.length, 'emptyState(): toko kosong, tanpa data demo');
-  check(E.rates.ps.reguler === 0 && E.brand.store.qris === '', 'tarif 0 dan QRIS kosong sampai owner mengisi');
+  check(!E.stations.length && E.brand.store.qris === '', 'tanpa stasiun dan QRIS kosong sampai owner mengisi');
+  check(E.rates.hourOff === 5000 && E.rates.maxOff === 2 && !('happy' in E), 'rates = aturan potongan paket, happy hour sudah tidak ada');
 
   ev(`S = emptyState(); applyDeviceDefaults(); migrate(S);
     S.ingredients.store.push({ id: 'ing_kopi', name: 'Kopi', unit: 'g', stock: 1000, cost: 200, min: 100 },
@@ -214,6 +219,56 @@ try {
     return { brand: !!old.brand, ingredients: !!old.ingredients, pass: 'ownerPass' in old };
   })()`);
   check(migrated.brand && migrated.ingredients && !migrated.pass, 'migrate() mengisi default dan membuang ownerPass lama');
+
+  /* Rental packages: one rate per station, Rp hourOff off every hour
+     after the first, at most maxOff times (07-pricing.js pkgPrice). */
+  ev(`S.rates = { hourOff: 5000, maxOff: 2 };
+    S.stations.push({ id: 'tv1', name: 'TV 1', kind: 'ps', rate: 15000, img: '', maint: false },
+                    { id: 'lng', name: 'Lounge Room', kind: 'ps', rate: 55000, img: '', maint: false },
+                    { id: 'tv9', name: 'TV 9', kind: 'ps', rate: 0, img: '', maint: false });`);
+  const ladder = (rate) => [1, 2, 3, 4].map((h) => ev(`pkgPrice(${rate}, ${h})`));
+  const tv1 = ladder(15000), lounge = ladder(55000);
+  check(String(tv1) === String([15000, 25000, 35000, 50000]), `TV 1 Rp 15.000/jam -> 1-4 jam ${tv1.map((n) => n / 1000 + 'k').join(' / ')}`);
+  check(String(lounge) === String([55000, 105000, 155000, 210000]), `Lounge Rp 55.000/jam -> 1-4 jam ${lounge.map((n) => n / 1000 + 'k').join(' / ')}`);
+  check(ev(`pkgPrice(0, 3)`) === 0, 'stasiun tanpa tarif tetap Rp 0, bukan potongan negatif');
+  check(ev(`pkgPrice(15000, 3, { hourOff: 0, maxOff: 2 })`) === 45000, 'potongan 0 = tarif x jam');
+  check(ev(`unpriced().map((s) => s.name).join()`) === 'TV 9', 'unpriced() menemukan stasiun yang belum diberi tarif');
+  check(ev(`rateRules({ ps: { reguler: 1 } }).hourOff`) === 0 && ev(`rateRules({ ps: {} }).maxOff`) === 2,
+    'rates bentuk lama (ps/billiard) dibaca tanpa error, tanpa potongan');
+
+  /* The owner's rate card and editor are pure template strings: render
+     them and look for the numbers the screen is supposed to quote. */
+  const card = ev(`stationRatesCard()`);
+  check(card.includes('Rp 15.000') && card.includes('Rp 35.000') && card.includes('Lounge Room'),
+    'kartu "Tarif stasiun" menampilkan per jam dan harga 3 jam');
+  check(card.includes('belum diatur'), 'stasiun tanpa tarif ditandai "belum diatur", bukan Rp 0');
+  const page = ev(`S.pkg = 'service'; productsPage()`);
+  check(page.includes('Tarif stasiun') && page.includes('Stasiun / meja') && !page.includes('Happy Hour'),
+    'halaman Produk & Harga: kartu tarif + daftar stasiun, tanpa Happy Hour');
+  ev(`openRates()`);
+  const editor = ev(`document.getElementById('modal-root').innerHTML`);
+  check(editor.includes('rr-tv1') && editor.includes('rr-lng') && editor.includes('Simpan tarif') && editor.includes('55000'),
+    'editor tarif terbuka: satu input per stasiun, terisi tarif yang berlaku');
+  ev(`document.getElementById('rr-tv1').value = '20000'; document.getElementById('r-off').value = '5000'; document.getElementById('r-max').value = '2'; paintRates();`);
+  check(ev(`document.getElementById('rp-tv1').textContent`) === 'Rp 35.000 · Rp 50.000',
+    'pratinjau hidup: ubah tarif jadi 20.000 -> 2 jam Rp 35.000, 3 jam Rp 50.000');
+  // saving writes the rate onto each station and the rule onto S.rates
+  const saved = ev(`saveRates(); ({ tv1: S.stations[0].rate, rules: S.rates, logged: S.logs[0] && S.logs[0].detail })`);
+  check(saved.tv1 === 20000 && saved.rules.hourOff === 5000 && saved.rules.maxOff === 2, 'Simpan tarif menulis tarif ke stasiun dan aturan ke S.rates');
+  check(/TV 1/.test(saved.logged), `perubahan tarif masuk log aktivitas: "${saved.logged}"`);
+
+  /* The bill must follow the price locked at the start, not the station's
+     current rate — the owner raising prices mid-game is the whole point. */
+  const locked = ev(`
+    S.session = { name: 'Kasir Uji' };
+    S.sessions = [{ id: 'ss1', stationId: 'tv1', mode: 'prepaid', hours: 3, startAt: Date.now() - 60000,
+                    ext: [], rate: 15000, pkgPrice: 35000, customer: 'Uji', tab: [], equipOut: {}, moves: [], warned: {} }];
+    S.stations[0].rate = 99000;
+    sessionBill(S.sessions[0]).sub`);
+  check(locked === 35000, `sesi berjalan tetap Rp 35.000 walau tarif stasiun dinaikkan ke Rp 99.000 (dapat Rp ${locked.toLocaleString('id-ID')})`);
+  const oldSess = ev(`sessionBill({ ...S.sessions[0], pkgPrice: undefined }).sub`);
+  check(oldSess === 45000, 'sesi lama tanpa pkgPrice jatuh kembali ke tarif x jam (Rp 45.000)');
+  ev(`closeModal(); S.sessions = []; S.pkg = 'store';`);
 } catch (e) {
   bad('logika murni gagal dijalankan', `${e.name}: ${e.message}\n       ${String(e.stack).split('\n')[1] || ''}`);
 }

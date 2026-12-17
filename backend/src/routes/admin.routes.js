@@ -7,7 +7,7 @@
           pkgs: the packages the cashier works in, e.g. ['store']
    DELETE /api/staff/:id        owner  (refused mid-shift)
 
-   GET    /api/settings                     business name, brand, rates, happy hour
+   GET    /api/settings                     business name, brand, rate rules, equipment
    PATCH  /api/settings         owner
    PUT    /api/settings/brand/:pkg  owner   colours, logo, receipt info
    PUT    /api/settings/packages    owner   which packages are used + their names
@@ -116,21 +116,22 @@ staffRoutes.delete('/:id', requireOwner, wrap(async (req, res) => {
 }));
 
 /* ---------------- settings ---------------- */
-const SETTING_FIELDS = ['biz', 'rates', 'happy', 'equip'];
+const SETTING_FIELDS = ['biz', 'rates', 'equip'];
 
 settingsRoutes.get('/', wrap(async (req, res) => {
   const d = db.data;
-  res.json({ biz: d.biz, brand: d.brand, rates: d.rates, happy: d.happy, equip: d.equip });
+  res.json({ biz: d.biz, brand: d.brand, rates: d.rates, equip: d.equip });
 }));
 
 settingsRoutes.patch('/', requireOwner, wrap(async (req, res) => {
   const patch = pick(req.body, SETTING_FIELDS);
   if (!Object.keys(patch).length) throw ApiError.badRequest('Tidak ada field yang bisa diubah: ' + SETTING_FIELDS.join(', '));
-  if (patch.happy) {
-    const h = patch.happy;
-    if (h.pct !== undefined && (h.pct < 0 || h.pct > 100)) throw ApiError.badRequest('happy.pct harus 0-100');
-    if (h.start && !/^\d{2}:\d{2}$/.test(h.start)) throw ApiError.badRequest('happy.start harus HH:MM');
-    if (h.end && !/^\d{2}:\d{2}$/.test(h.end)) throw ApiError.badRequest('happy.end harus HH:MM');
+  if (patch.rates) {
+    // station prices live on the stations; this doc is only the package
+    // discount ladder, so both numbers must be sane before it is stored
+    const { hourOff, maxOff } = patch.rates;
+    if (hourOff !== undefined && !(Number(hourOff) >= 0)) throw ApiError.badRequest('rates.hourOff harus 0 atau lebih');
+    if (maxOff !== undefined && !(Number(maxOff) >= 0 && Number(maxOff) <= 12)) throw ApiError.badRequest('rates.maxOff harus 0-12');
   }
   db.write((d) => { for (const [k, v] of Object.entries(patch)) d[k] = { ...d[k], ...v }; d.biz = normBiz(d.biz, d.biz.packages); });
   res.locals.audit = { action: 'Ubah pengaturan', detail: Object.keys(patch).join(', ') };

@@ -40,6 +40,7 @@ process.env.AUTH_MAX_FAILS = '3';
 const { createApp } = await import('../backend/src/app.js');
 const { config } = await import('../backend/src/config.js');
 const { db, getStore } = await import('../backend/src/db/index.js');
+const { normalize } = await import('../backend/src/db/schema.js');
 
 let failures = 0;
 const ok = (m) => console.log('  \x1b[32mok\x1b[0m   ' + m);
@@ -146,13 +147,13 @@ try {
       { id: 'sv1', name: 'Indomie Goreng', cat: 'Makanan', price: 10000, packQty: 0, packPrice: 0, promo: 0, min: 0, barcode: '', fnb: false, emoji: '🍜', img: '', stock: 30 },
     ],
     stations: [
-      { id: 'st1', name: 'PS 1', kind: 'ps', tier: 'reguler', maint: false },
-      { id: 'st2', name: 'Meja 1', kind: 'billiard', tier: 'reguler', maint: true },
+      { id: 'st1', name: 'PS 1', kind: 'ps', rate: 15000, img: '', maint: false },
+      { id: 'st2', name: 'Meja 1', kind: 'billiard', rate: 30000, img: '', maint: true },
     ],
   };
   let ver = full0.body.version;
   const push1 = await PATCH('/state', { base: ver, dbId: full0.body.dbId, upsert: fixture,
-    set: { rates: { ps: { reguler: 10000, vip: 15000 }, billiard: { reguler: 30000, vip: 40000 } } } });
+    set: { rates: { hourOff: 5000, maxOff: 2 } } });
   check(push1.status === 200 && push1.body.version > ver, `owner kirim produk, resep, stasiun, tarif (versi ${ver} -> ${push1.body.version})`, JSON.stringify(push1.body).slice(0, 200));
   ver = push1.body.version;
   check((await GET('/products?pkg=store')).body.rows.length === 2, 'produk tersimpan di database');
@@ -221,7 +222,7 @@ try {
   check((await POST(`/transactions/${cheat.body.tx.id}/void-request`, { reason: '' })).status === 400, 'minta void tanpa alasan ditolak 400');
 
   const vr = await POST(`/transactions/${cheat.body.tx.id}/void-request`, { type: 'Void', reason: 'Salah input' });
-  check(vr.status === 201 && vr.body.status === 'pending', 'kasir bisa MEMINTA void');
+  check(vr.status === 201 && vr.body.status === 'pending', 'kasir bisa MEMINTA void', `status ${vr.status} ${JSON.stringify(vr.body).slice(0, 400)}`);
   check((await GET(`/transactions/${cheat.body.tx.id}`)).body.status === 'void_pending', 'transaksi jadi void_pending');
 
   check((await POST(`/requests/${vr.body.id}/decide`, { approve: true })).status === 403,
@@ -229,7 +230,7 @@ try {
 
   auth = OWNER;
   const decided = await POST(`/requests/${vr.body.id}/decide`, { approve: true });
-  check(decided.status === 200 && decided.body.tx.status === 'voided', 'owner menyetujui void');
+  check(decided.status === 200 && decided.body.tx?.status === 'voided', 'owner menyetujui void', `status ${decided.status} ${JSON.stringify(decided.body).slice(0, 400)}`);
   const aquaStockAfter = (await GET('/products/si16')).body.stock;
   check(aquaStockAfter === aquaStockBefore + 24, `stok kembali tepat: Aqua ${aquaStockBefore} -> ${aquaStockAfter}`);
   check((await POST(`/requests/${vr.body.id}/decide`, { approve: false })).status === 409, 'keputusan ganda ditolak 409');
@@ -248,20 +249,59 @@ try {
   /* ---------------- sessions ---------------- */
   console.log('\nSesi sewa (paket servis)');
   auth = CASHIER;
-  const free = (await GET('/stations')).body.rows.find((s) => s.status === 'free');
-  const sess = await POST('/sessions', { stationId: free.id, mode: 'prepaid', hours: 1, customer: 'Uji' });
-  check(sess.status === 201 && sess.body.rate > 0, `mulai sesi 1 jam di ${free.name}, tarif terkunci Rp ${sess.body.rate.toLocaleString('id-ID')}`);
+  const stations = (await GET('/stations')).body;
+  const free = stations.rows.find((s) => s.status === 'free');
+  check(stations.rates.hourOff === 5000 && stations.rates.maxOff === 2 && !('happy' in stations), 'aturan potongan paket dikirim, tanpa happy hour');
+  // PS 1 is Rp 15.000/jam: 2 jam = 30.000 - 5.000, 3 jam = 45.000 - 10.000
+  const quoted = free.packages.map((p) => p.price);
+  check(free.rate === 15000 && String(quoted) === String([15000, 25000, 35000]),
+    `${free.name} Rp 15.000/jam dikutip 1-3 jam ${quoted.map((n) => n / 1000 + 'k').join(' / ')}`);
+
+  const sess = await POST('/sessions', { stationId: free.id, mode: 'prepaid', hours: 3, customer: 'Uji' });
+  check(sess.status === 201 && sess.body.rate === 15000 && sess.body.pkgPrice === 35000,
+    `mulai paket 3 jam di ${free.name}: tarif Rp 15.000/jam dan harga paket Rp 35.000 terkunci di sesi`);
   check((await POST('/sessions', { stationId: free.id, mode: 'prepaid', hours: 1 })).status === 409, 'stasiun terpakai ditolak 409');
 
   const bill = (await GET(`/sessions/${sess.body.id}/bill`)).body;
-  check(bill.total === sess.body.rate, `tagihan paket 1 jam = Rp ${bill.total.toLocaleString('id-ID')}`);
+  check(bill.total === 35000, `tagihan paket 3 jam = Rp ${bill.total.toLocaleString('id-ID')} (bukan 45.000)`);
+
+  // raising the price mid-game must not move a bill already running
+  auth = OWNER;
+  const bump = await PATCH(`/stations/${free.id}`, { rate: 25000 });
+  check(bump.body.rate === 25000, 'owner menaikkan tarif stasiun saat sesi berjalan', `status ${bump.status} ${JSON.stringify(bump.body).slice(0, 300)}`);
+  check((await GET(`/sessions/${sess.body.id}/bill`)).body.total === 35000, 'tagihan sesi berjalan tidak ikut naik — tarif terkunci saat mulai');
+  check((await PATCH(`/stations/${free.id}`, { rate: -5 })).status === 400, 'tarif negatif ditolak 400');
+  await PATCH(`/stations/${free.id}`, { rate: 15000 });
+  auth = CASHIER;
+
+  // an extension is extra time on the locked rate: +30 mnt = 15.000 / 2
   check((await POST(`/sessions/${sess.body.id}/extend`, { minutes: 30 })).body.ext.length === 1, 'perpanjang +30 menit tercatat');
+  check((await GET(`/sessions/${sess.body.id}/bill`)).body.total === 42500, 'perpanjang 30 mnt ditagih pro-rata tarif awal (35.000 + 7.500)');
   check((await POST(`/sessions/${sess.body.id}/stop`, {})).status === 400, 'stop paket lebih awal tanpa alasan ditolak 400');
   const stopped = await POST(`/sessions/${sess.body.id}/stop`, { reason: 'Pelanggan pulang' });
   check(stopped.status === 200 && stopped.body.early === true, 'stop lebih awal dengan alasan diterima dan ditandai early');
 
   const maint = (await GET('/stations')).body.rows.find((s) => s.maint || s.status === 'maint');
   check((await POST('/sessions', { stationId: maint.id, mode: 'open' })).status === 409, `stasiun perbaikan (${maint.name}) tidak bisa dipakai`);
+
+  /* A shop set up before stations had their own rate: one rates table
+     keyed by kind + tier. Loading it must carry each price across, not
+     zero the floor. */
+  const legacy = normalize({
+    rates: { ps: { reguler: 12000, vip: 20000 }, billiard: { reguler: 35000, vip: 50000 } },
+    happy: { on: true, start: '10:00', end: '15:00', pct: 20 },
+    stations: [
+      { id: 'a', name: 'PS 1', kind: 'ps', tier: 'reguler', maint: false },
+      { id: 'b', name: 'PS VIP', kind: 'ps', tier: 'vip', maint: false },
+      { id: 'c', name: 'Meja 1', kind: 'billiard', tier: 'vip', maint: false },
+    ],
+  });
+  check(String(legacy.stations.map((s) => s.rate)) === String([12000, 20000, 50000]),
+    `data lama: tarif kind+tier pindah ke tiap stasiun (${legacy.stations.map((s) => s.rate / 1000 + 'k').join(', ')})`);
+  check(legacy.stations.every((s) => !('tier' in s)) && !('happy' in legacy), 'data lama: tier dan happy hour dibuang');
+  check(legacy.rates.hourOff === 0 && legacy.rates.maxOff === 2, 'data lama: tanpa potongan paket sampai owner mengaturnya');
+  // running it twice must not change anything again
+  check(JSON.stringify(normalize(legacy)) === JSON.stringify(legacy), 'migrasi idempoten: jalan dua kali hasilnya sama');
 
   /* ---------------- close & verify ---------------- */
   console.log('\nTutup & verifikasi shift');

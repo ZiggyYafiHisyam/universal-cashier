@@ -45,11 +45,11 @@ export const COLL = Object.fromEntries(ROW_COLLS.map((c) => [c.name, c]));
 
 /* `auth` holds the owner password hash and lockout counters: it never
    leaves the server. `seq` is the per-day receipt counter, merged by max. */
-export const DOC_KEYS = ['biz', 'brand', 'rates', 'happy', 'equip', 'seq', 'auth'];
+export const DOC_KEYS = ['biz', 'brand', 'rates', 'equip', 'seq', 'auth'];
 export const SERVER_ONLY_DOCS = ['auth'];
 
 /* What a till may push, and what only the owner may push. */
-export const CLIENT_DOCS = { owner: ['biz', 'brand', 'rates', 'happy', 'equip', 'seq'], cashier: ['seq'] };
+export const CLIENT_DOCS = { owner: ['biz', 'brand', 'rates', 'equip', 'seq'], cashier: ['seq'] };
 
 /* the in-memory activity log keeps this many entries (same as the frontend) */
 export const LOG_CAP = 600;
